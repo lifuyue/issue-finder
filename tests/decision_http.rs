@@ -261,12 +261,10 @@ async fn a_retry_uses_the_original_call_deadline() {
     let mut throttled = Reply::response(429, "Retry-After: 0\r\n", "throttled");
     throttled.delay = Duration::from_millis(600);
     let server = MockServer::start(vec![throttled, slow]).await;
+    // Client setup can load system trust roots before the request deadline starts.
+    let provider = server.provider(Duration::from_millis(900));
     let start = Instant::now();
-    let error = server
-        .provider(Duration::from_millis(900))
-        .decide(&request(0))
-        .await
-        .unwrap_err();
+    let error = provider.decide(&request(0)).await.unwrap_err();
     assert_eq!(error.code, "timeout");
     assert_eq!(server.count(), 2);
     // Restarting a 900ms timeout after the first reply would take over 1.5s.
