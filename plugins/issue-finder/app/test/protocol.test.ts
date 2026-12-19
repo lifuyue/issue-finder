@@ -1,7 +1,17 @@
 import { EventSchemas } from '@ag-ui/core/schemas'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { apply, group, obj, reduce, replay, snapshot, type Frame, type PanelData } from '../src/protocol'
+import {
+  apply,
+  firstFrame,
+  group,
+  obj,
+  reduce,
+  replay,
+  snapshot,
+  type Frame,
+  type PanelData,
+} from '../src/protocol'
 import { server } from './host'
 
 function check(frames: Frame[]) {
@@ -43,6 +53,12 @@ function check(frames: Frame[]) {
   expect(state.cursor).toBe(frames.length)
   const ids = state.view.nodes.map((n) => n.id)
   expect(new Set(ids).size).toBe(ids.length)
+  for (const { id } of state.view.nodes.filter((n) => n.kind === 'command')) {
+    const cursor = firstFrame(frames, id)
+    expect(replay(frames, cursor)?.view.nodes.some((n) => n.id === id)).toBe(true)
+    expect(replay(frames, cursor - 1)?.view.nodes.some((n) => n.id === id) ?? false).toBe(false)
+  }
+  expect(() => firstFrame(frames, 'missing-command')).toThrow(/找不到/)
   for (const n of state.view.nodes) if (n.parentId) expect(ids.indexOf(n.parentId)).toBeGreaterThanOrEqual(0)
   // Redelivery of a transport page cannot duplicate items.
   expect(apply(state, { workflowId: state.view.meta.id, frames })).toBe(state)

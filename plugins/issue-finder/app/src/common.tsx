@@ -1,22 +1,26 @@
+import { IconButton } from './ui'
+import { Button } from '@openai/apps-sdk-ui/components/Button'
+import { CodeBlock } from '@openai/apps-sdk-ui/components/CodeBlock'
+import { LoadingIndicator } from '@openai/apps-sdk-ui/components/Indicator'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
-  Ban,
+  XCircle,
   Check,
   ChevronDown,
   Circle,
-  CircleAlert,
+  ExclamationMarkCircle,
   CircleDashed,
-  Clipboard,
-  Clock3,
-  Diamond,
-  LoaderCircle,
-  MessageCircleQuestion,
-  Minus,
-  RotateCcw,
-  TextSelect,
-} from 'lucide-react'
+  ClipboardCopy,
+  FileCode,
+  Clock,
+  ChatCompose,
+  MinusCircle,
+  ArrowRotateCcw,
+  AddSources,
+} from '@openai/apps-sdk-ui/components/Icon'
 import { displayPhase, json, label, lines, type Data } from './protocol'
+import { parsePatch } from './diff'
 import { github, share } from './bridge'
 import type { Controller } from './usePanel'
 
@@ -24,39 +28,46 @@ export const Context = createContext<Controller | undefined>(undefined)
 export const useUI = () => useContext(Context)!
 export function useLocked() {
   const ui = useUI()
-  return !!(ui.sending || ui.frames || ui.offline || ui.syncing || ui.catchingUp || ui.state?.view.meta.busy)
+  return !!(
+    ui.readOnly ||
+    ui.sending ||
+    ui.frames ||
+    ui.offline ||
+    ui.syncing ||
+    ui.catchingUp ||
+    ui.state?.view.meta.busy
+  )
 }
 
 const icons: Record<string, typeof Check> = {
   completed: Check,
   posted: Check,
   succeeded: Check,
-  running: LoaderCircle,
-  starting: LoaderCircle,
-  evaluating: LoaderCircle,
-  needs_input: Diamond,
-  review: Diamond,
-  proposed: Diamond,
-  needs_user: Diamond,
-  failed: CircleAlert,
-  blocked: CircleAlert,
-  disconnected: CircleAlert,
+  needs_input: Clock,
+  review: Clock,
+  proposed: Clock,
+  needs_user: Clock,
+  failed: ExclamationMarkCircle,
+  blocked: ExclamationMarkCircle,
+  disconnected: ExclamationMarkCircle,
   partial: CircleDashed,
-  queued: Clock3,
-  cancelled: Ban,
-  canceled: Ban,
-  rejected: Ban,
-  retrying: RotateCcw,
-  skipped: Minus,
+  queued: Clock,
+  cancelled: XCircle,
+  canceled: XCircle,
+  rejected: XCircle,
+  retrying: ArrowRotateCcw,
+  skipped: MinusCircle,
   resolved: Check,
-  recorded: Minus,
-  expired: Minus,
+  recorded: MinusCircle,
+  expired: MinusCircle,
 }
 export function Mark({ status }: { status: string }) {
+  if (['running', 'starting', 'evaluating'].includes(status))
+    return <LoadingIndicator size={15} aria-label={displayPhase(status)} />
   const Icon = icons[status] ?? Circle
   return (
     <span className={'mark ' + status} title={displayPhase(status)} aria-label={displayPhase(status)}>
-      <Icon size={Icon === Circle ? 10 : 15} className={Icon === LoaderCircle ? 'spin' : undefined} />
+      <Icon width={16} height={16} />
     </span>
   )
 }
@@ -73,7 +84,7 @@ export function Details({
   return (
     <details open={open || undefined} className="details">
       <summary>
-        <ChevronDown size={13} />
+        <ChevronDown width={13} height={13} />
         {title}
       </summary>
       <div className="inset">{children}</div>
@@ -109,10 +120,17 @@ export function Facts({ items }: { items: Record<string, ReactNode> }) {
 }
 
 export function Code({ value, diff = false }: { value: unknown; diff?: boolean }) {
+  const [raw, setRaw] = useState(false)
   const [copied, setCopied] = useState(false)
   const ui = useUI()
   if (value == null || value === '') return null
   const data = typeof value === 'string' ? value : json(value)
+  if (!diff)
+    return (
+      <CodeBlock className="report-code" language={typeof value === 'string' ? 'text' : 'json'}>
+        {data}
+      </CodeBlock>
+    )
   async function copy() {
     try {
       await navigator.clipboard.writeText(data)
@@ -123,26 +141,21 @@ export function Code({ value, diff = false }: { value: unknown; diff?: boolean }
     }
   }
   return (
-    <div className={'code' + (diff ? ' diff' : '')}>
-      <button className="icon copy" onClick={copy} title="复制" aria-label="复制">
-        {copied ? <Check /> : <Clipboard />}
-      </button>
+    <div className="code diff">
+      <div className="code-tools">
+        <IconButton title="原始补丁" aria-pressed={raw} onClick={() => setRaw(!raw)}>
+          <FileCode />
+        </IconButton>
+        <IconButton className="copy" onClick={copy} title="复制完整补丁">
+          {copied ? <Check /> : <ClipboardCopy />}
+        </IconButton>
+      </div>
       <pre tabIndex={0}>
-        {diff
-          ? data.split('\n').map((line, i) => (
-              <span
-                key={i}
-                className={
-                  line.startsWith('+')
-                    ? 'add'
-                    : line.startsWith('-')
-                      ? 'remove'
-                      : line.startsWith('@@')
-                        ? 'hunk'
-                        : ''
-                }
-              >
-                {line + '\n'}
+        {!raw
+          ? parsePatch(data).lines.map((line, i) => (
+              <span key={i} className={'patch-line ' + line.kind}>
+                <i aria-hidden="true" data-before={line.old} data-after={line.next} />
+                <span>{line.text + '\n'}</span>
               </span>
             ))
           : data}
@@ -155,10 +168,10 @@ export function Link({ url, children = '在 GitHub 查看' }: { url: unknown; ch
   const { host, notify } = useUI()
   if (!label(url)) return null
   return host.link ? (
-    <button className="link" onClick={() => void github(label(url)).catch(notify)}>
+    <Button color="secondary" variant="ghost" size="xs" onClick={() => void github(label(url)).catch(notify)}>
       {children}
-      <ArrowUpRight size={13} />
-    </button>
+      <ArrowUpRight width={13} height={13} />
+    </Button>
   ) : (
     <span className="muted selectable">{label(url)}</span>
   )
@@ -174,16 +187,14 @@ export function Share({ selection }: { selection: Data }) {
   return (
     <>
       {host.context && (
-        <button className="link" onClick={() => send(false)}>
-          <TextSelect />
-          添加上下文
-        </button>
+        <IconButton aria-label="添加上下文" title="添加上下文" onClick={() => send(false)}>
+          <AddSources />
+        </IconButton>
       )}
       {host.ask && (
-        <button className="link" onClick={() => send(true)}>
-          <MessageCircleQuestion />
-          询问 Codex
-        </button>
+        <IconButton aria-label="询问 Codex" title="询问 Codex" onClick={() => send(true)}>
+          <ChatCompose />
+        </IconButton>
       )}
     </>
   )
@@ -205,20 +216,23 @@ export function Confirm({
   const [confirm, set] = useState(false)
   if (!confirm)
     return (
-      <button
-        className={danger ? 'secondary danger' : 'primary'}
+      <Button
+        size="sm"
+        color={danger ? 'danger' : 'primary'}
+        variant={danger ? 'outline' : 'solid'}
         disabled={disabled}
         onClick={() => set(true)}
       >
         {title}
-      </button>
+      </Button>
     )
   return (
     <div className="confirm" role="group" aria-label={title}>
       <p>{description}</p>
       <div className="row">
-        <button
-          className={danger ? 'primary destructive' : 'primary'}
+        <Button
+          size="sm"
+          color={danger ? 'danger' : 'primary'}
           disabled={disabled}
           onClick={() => {
             set(false)
@@ -226,10 +240,10 @@ export function Confirm({
           }}
         >
           确认{title}
-        </button>
-        <button className="secondary" onClick={() => set(false)}>
+        </Button>
+        <Button color="primary" variant="outline" size="sm" onClick={() => set(false)}>
           取消
-        </button>
+        </Button>
       </div>
     </div>
   )

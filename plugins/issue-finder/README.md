@@ -1,26 +1,44 @@
 # Issue Finder for Codex
 
-在 Codex 里打开一条任务时间线。可以从 GitHub 搜索、指定 Issue 或已有工作区开始。面板只显示已有证据，需要人作决定时定位到相应节点。
+从 GitHub 搜索、指定 Issue 或已有工作区开始。面板优先展示当前任务、待处理操作和交付结果。分段栏用于回看已经发生的阶段，右上角始终标明任务状态。
 
-## 安装
+## 不安装就能联调
 
-需要支持本地插件和 MCP Apps 的 Codex、Git。受管执行还需要已登录的 Codex CLI。建议先用 `gh auth login` 登录 GitHub，未登录时面板会缩小搜索范围。
+在源码仓库根目录运行。需要 Git、Rust ≥1.89、Node.js ≥22.12、npm，以及 Chrome 或 Playwright Chromium。首次构建可能需要下载依赖。
 
-- **从发行包安装**　解压与系统和 CPU 匹配的压缩包，把 `issue-finder-local` 放在长期保留的目录中，运行其中的 `./register.sh`。
-- **从源码安装**　在仓库根目录运行 `./plugins/issue-finder/install.sh`。需要 Python ≥3.9、Rust ≥1.89、Node.js 22.12+ 和 npm。脚本构建前端和专用 CLI，默认放在 `~/.local/share/issue-finder/codex`。
-- **隔离试用**　安装前可指定 `CODEX_HOME`、`CODEX_BIN` 和 `ISSUE_FINDER_PLUGIN_DIR`。源码安装支持 `--state-dir /绝对路径` 固定独立任务目录。默认沿用 Issue Finder 的本地状态。不要删除或移动已注册的市场目录。
+```sh
+./plugins/issue-finder/lab.sh                         # 打开独立浏览器，手动操作
+./plugins/issue-finder/lab.sh --check                 # 无界面跑完整流程
+./plugins/issue-finder/lab.sh --interrupt             # 重连后补充指令，再中断
+./plugins/issue-finder/lab.sh --app-server --preview  # 经独立 App Server 验证并导出离线回放
+```
 
-在新对话中选择 Issue Finder，或说“打开 Issue Finder，搜索 rust-lang/cargo 的 bug”。可以传入 `owner/repo#123`、Issue 链接、工作区路径或运行 ID。插件声明了会话和全局入口。面板位置、全屏、上下文及提问按钮由宿主能力决定。如果只有工具、没有面板，请检查当前客户端是否开放 MCP Apps。脚本不会更改实验开关。
+默认使用临时 Git 仓库、本机 GitHub 模拟服务、真实 CLI 和 Supervisor。模拟 Worker 会询问重复参数的取值，按答案修改测试仓库、编译并运行测试。搜索框已填入 `parser`，选择第一项后依次评估、准备、审核、启动。可在等待答复时按「重连」检查恢复。顶部可切换宽度和主题。「接口」仅显示调用名称，发给 Codex 的消息和外链会在沙盒拦截。关闭窗口即退出。
 
-## 使用
+加上 `--app-server` 会启动独立的 stdio 进程，使用临时 `HOME`、`CODEX_HOME` 和 `ISSUE_FINDER_HOME`，不注册插件、不连接现有客户端。可用 `PANEL_LAB_SERVER` 指定支持 MCP Apps 的 Codex 可执行文件。沙盒无需登录或 API 密钥。
 
-1. 展开候选查看评分、排除依据和讨论，可勾选 2–4 项对比，或标记已读、忽略和恢复。只有 CLI 支持 Decisions 时才显示 Luna 开关。勾选后会将公开候选摘要和偏好交给 CLI 调用 OpenAI，按 API 用量计费。
-2. 选择并评估 Issue。准备时重新检查状态和门槛。**当前会话**由当前 Codex 完成修改和验证，面板读取工作区与已记录结果。**受管执行**先审核任务包，再批准执行。两次审批分别对应不同权限。
-3. 在执行树里查看计划、命令、输出、文件差异和验证证据。用于当前对话的“询问 Codex”和发给后台 Worker 的“补充指令”相互独立。权限请求就地处理，涉及保密输入的请求留给原生客户端。
-4. 关闭面板后，已启动的 Supervisor 仍会运行。通过历史记录恢复，或用滑块回放已保存的事件。回放不执行命令。中断保留已写入的文件，重新提请执行会关联原记录并重新请求批准。
-5. 最终状态取自验收结果。若现有策略生成 GitHub 评论草稿，请核对内容，批准后再确认发布。插件不自动发布评论、推送或创建 PR。
+`--preview` 仅导出本次沙盒数据到 `dist/issue-finder-lab.html`。用浏览器打开，选「跳到…」可直接回看审批、答复和文件修改。预览只读，无需后台服务。
 
-## 开发
+若要验证解压后的发行包，从源码仓库中运行下列命令。脚本跳过编译，直接用包内 CLI，并逐字节核对 MCP 返回的面板。
+
+```sh
+PANEL_LAB_PACKAGE=dist/issue-finder-local ./plugins/issue-finder/lab.sh --app-server --check
+```
+
+## 在插件中操作
+
+- **选题**　勾选 2–4 个候选对比评分和准备条件。评估后，CLI 在准备时重新检查门槛。仅当 CLI 支持 Decisions 时显示 Luna 开关，启用后会提交公开候选摘要和偏好并按 API 用量计费。
+- **执行**　「当前会话」展示工作区和当前 Codex 已记录的结果。「受管执行」先审核任务包，再单独授权 Worker。补充指令发给当前 Worker，询问 Codex 发给宿主对话。涉及保密输入时使用原生客户端。
+- **验收**　点检查图标查看依据，点文件和测试命令查看差异、输出。发布评论需核对草稿并单独确认。插件不会自动发布、推送或创建 PR。
+- **追查**　展开「执行轨迹」查看并行活动、命令与授权。点时间条定位活动，左右键逐条移动，Home / End 到首尾，点「回放此处」回到对应帧。文档图标打开完整记录树。关闭面板后 Supervisor 继续运行，可从历史记录恢复。中断会保留已经写入的文件。
+
+## 安装与开发
+
+需要支持本地插件和 MCP Apps 的 Codex。真实受管执行需要已登录的 Codex CLI。未登录 GitHub 时搜索范围较小。
+
+- 发行包解压后将 `issue-finder-local` 放在长期保留的位置，再运行其中的 `./register.sh`。
+- 从源码安装用 `./plugins/issue-finder/install.sh`，另需 Python ≥3.9。默认目录为 `~/.local/share/issue-finder/codex`。可设置 `CODEX_HOME`、`CODEX_BIN`、`ISSUE_FINDER_PLUGIN_DIR` 或 `--state-dir /绝对路径`。
+- 在新对话中选择 Issue Finder，或说“打开 Issue Finder，搜索 rust-lang/cargo 的 bug”。也可传入 `owner/repo#123`、Issue 链接、工作区或运行 ID。侧栏位置、全屏和对话操作取决于宿主支持。
 
 ```sh
 python3 plugins/issue-finder/build.py --archive dist/issue-finder-local.zip
@@ -30,10 +48,6 @@ npm test
 npm run test:browser
 ```
 
-浏览器测试使用 Chrome 或 Playwright Chromium。安装态用例需提供隔离的 `PANEL_CODEX_HOME`、`PANEL_CODEX_BIN` 和一条已完成且有差异的受管记录。见 [验证报告](VALIDATION.md)。
+前端采用 [OpenAI Apps SDK UI](https://github.com/openai/apps-sdk-ui) 和 [Tailwind CSS 4](https://tailwindcss.com/docs/installation/using-vite)，打包为单个 MCP Apps HTML 资源。开发时可将 `ISSUE_FINDER_PANEL_HTML` 指向构建后的 `app/dist/index.html`，运行 `issue-finder mcp --profile panel`。模型可调用 `issue_panel_open` 和 `issue_panel_read`，面板使用私有的 `issue_panel_sync` 和 `issue_panel_action`。
 
-调试纯 stdio 时，将 `ISSUE_FINDER_PANEL_HTML` 指向构建出的 `app/dist/index.html` 绝对路径，运行 `issue-finder mcp --profile panel`。插件内置资源与二进制一起发布，无须前端服务器。模型使用 `issue_panel_open` 和 `issue_panel_read`。应用使用私有的 `issue_panel_sync`、`issue_panel_action` 读取增量和提交操作。
-
-`src/ui/` 将现有业务记录投影为 [AG-UI 事件](https://docs.ag-ui.com/concepts/events)。时间线保存在任务目录的 `panel/timeline.sqlite3`，包含本地路径、已过滤的日志和差异，请按项目数据保护。历史缺口会明确标记，未记录的排名、费用或执行过程不会补造。
-
-宿主集成参考 [Codex 插件构建指南](https://developers.openai.com/codex/plugins/build)、[MCP Apps 参考](https://developers.openai.com/plugins/reference) 和 [OpenAI 入口扩展](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)。
+`src/ui/` 将业务记录转换为 [AG-UI 事件](https://docs.ag-ui.com/concepts/events)。任务目录的 `panel/timeline.sqlite3` 含本地路径、过滤后的日志和差异，请按项目数据保护。验证范围见[验证记录](VALIDATION.md)。宿主接口见 [Codex 插件指南](https://developers.openai.com/codex/plugins/build)、[MCP Apps 参考](https://developers.openai.com/plugins/reference) 和 [OpenAI 入口扩展](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)。

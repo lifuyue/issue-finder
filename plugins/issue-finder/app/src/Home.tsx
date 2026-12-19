@@ -1,18 +1,23 @@
+import { SegmentedControl } from '@openai/apps-sdk-ui/components/SegmentedControl'
+import { Input } from '@openai/apps-sdk-ui/components/Input'
+import { Switch } from '@openai/apps-sdk-ui/components/Switch'
+import { IconButton, Status } from './ui'
+import { Button } from '@openai/apps-sdk-ui/components/Button'
 import { useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUp,
   BookOpen,
   ChevronRight,
-  CircleDot,
+  Link,
   FolderOpen,
   History as Clock,
   Search,
-  SlidersHorizontal,
-  SquareTerminal,
-  Workflow,
-} from 'lucide-react'
-import { date, displayPhase, label, lines, obj, type Data } from './protocol'
+  SettingsSlider,
+  Terminal,
+  AgentMode,
+} from '@openai/apps-sdk-ui/components/Icon'
+import { date, label, lines, obj, type Data } from './protocol'
 import { useUI, Bullets } from './common'
 
 const clean = (text: string) =>
@@ -25,7 +30,8 @@ function Profile({ profile }: { profile: Data }) {
     <div className="options grid">
       <label>
         技术栈
-        <input
+        <Input
+          size="lg"
           name="stack"
           placeholder="Rust, TypeScript"
           defaultValue={lines(profile.techStack).join(', ')}
@@ -33,7 +39,8 @@ function Profile({ profile }: { profile: Data }) {
       </label>
       <label>
         偏好关键词
-        <input
+        <Input
+          size="lg"
           name="keywords"
           placeholder="CLI, 开发工具"
           defaultValue={lines(profile.keywords).join(', ')}
@@ -59,7 +66,7 @@ function SearchForm() {
   const [options, showOptions] = useState(!!initial.profile)
   const tabs = [
     ['search', '搜索候选', Search],
-    ['issue', '指定 Issue', CircleDot],
+    ['issue', '指定 Issue', Link],
     ['session', '恢复工作区', FolderOpen],
   ] as const
   function onSubmit() {
@@ -82,20 +89,25 @@ function SearchForm() {
   }
 
   return (
-    <div className="entry">
-      <nav className="tabs" aria-label="开始方式">
+    <div className="flex flex-col gap-4 py-4">
+      <SegmentedControl
+        aria-label="开始方式"
+        block
+        pill={false}
+        size="lg"
+        gutterSize="2xs"
+        value={tab}
+        onChange={setTab}
+      >
         {tabs.map(([key, title, Icon]) => (
-          <button
-            key={key}
-            className={tab === key ? 'active' : ''}
-            aria-pressed={tab === key}
-            onClick={() => setTab(key)}
-          >
-            <Icon size={14} />
-            {title}
-          </button>
+          <SegmentedControl.Option key={key} value={key} aria-label={title}>
+            <span className="inline-flex items-center gap-1">
+              <Icon className="size-4" />
+              {title}
+            </span>
+          </SegmentedControl.Option>
         ))}
-      </nav>
+      </SegmentedControl>
       <form
         ref={form}
         onSubmit={(e) => e.preventDefault()}
@@ -106,76 +118,70 @@ function SearchForm() {
           }
         }}
       >
-        <div className="searchbox">
+        <div className="flex min-w-0 flex-col gap-3">
           {tab === 'search' ? (
             <>
-              <label className="field">
-                <Search size={16} />
-                <input
-                  name="query"
-                  aria-label="GitHub 搜索条件"
-                  maxLength={1024}
-                  defaultValue={label(initial.query)}
-                  placeholder="关键词或 GitHub 搜索条件"
-                />
-              </label>
-              <label className="field">
-                <BookOpen size={16} />
-                <input
-                  name="repo"
-                  aria-label="限定仓库"
-                  defaultValue={label(initial.repo)}
-                  placeholder="限定仓库，如 rust-lang/cargo"
-                />
-              </label>
+              <Input
+                startAdornment={<Search />}
+                size="xl"
+                name="query"
+                aria-label="GitHub 搜索条件"
+                maxLength={1024}
+                defaultValue={label(initial.query)}
+                placeholder="搜索条件，留空按偏好推荐"
+              />
+              <Input
+                startAdornment={<BookOpen />}
+                size="xl"
+                name="repo"
+                aria-label="限定仓库"
+                defaultValue={label(initial.repo)}
+                placeholder="限定仓库，如 rust-lang/cargo"
+              />
             </>
           ) : tab === 'issue' ? (
-            <label className="field">
-              <CircleDot />
-              <input
-                name="issue"
-                aria-label="Issue 地址"
-                required
-                defaultValue={label(initial.issue)}
-                placeholder="owner/repo#123 或 GitHub 链接"
-              />
-            </label>
+            <Input
+              startAdornment={<Link />}
+              size="xl"
+              name="issue"
+              aria-label="Issue 地址"
+              required
+              defaultValue={label(initial.issue)}
+              placeholder="owner/repo#123 或 GitHub 链接"
+            />
           ) : (
-            <label className="field">
-              <FolderOpen />
-              <input
-                name="workspace"
-                aria-label="工作区路径"
-                required
-                defaultValue={label(initial.workspace)}
-                placeholder="已准备的工作区绝对路径"
-              />
-            </label>
+            <Input
+              startAdornment={<FolderOpen />}
+              size="xl"
+              name="workspace"
+              aria-label="工作区路径"
+              required
+              defaultValue={label(initial.workspace)}
+              placeholder="已准备的工作区绝对路径"
+            />
           )}
           {tab === 'search' && AI && (
-            <label className="field">
-              <Workflow size={16} />
-              <input
-                name="intent"
-                aria-label="排序偏好"
-                maxLength={1000}
-                defaultValue={label(initial.intent)}
-                placeholder="希望优先考虑什么样的问题？"
-              />
-            </label>
+            <Input
+              startAdornment={<AgentMode />}
+              size="xl"
+              name="intent"
+              aria-label="排序偏好"
+              maxLength={1000}
+              defaultValue={label(initial.intent)}
+              placeholder="希望优先考虑什么样的问题？"
+            />
           )}
           {tab !== 'session' && options && <Profile profile={obj(initial.profile)} />}
-          <div className="formbar">
+          <div className="flex flex-wrap items-center gap-2">
             {tab !== 'session' && (
-              <button
-                type="button"
-                className={'subtle' + (options ? ' selected' : '')}
+              <IconButton
+                title="偏好"
+                selected={options}
                 aria-expanded={options}
                 onClick={() => showOptions(!options)}
               >
-                <SlidersHorizontal />
-                偏好
-              </button>
+                <SettingsSlider />
+              </IconButton>
             )}
             {tab === 'search' && (
               <>
@@ -186,34 +192,25 @@ function SearchForm() {
                     </option>
                   ))}
                 </select>
-                {ui.decisions && (
-                  <label className="check">
-                    <input type="checkbox" checked={AI} onChange={(e) => setAI(e.target.checked)} />
-                    Luna 辅助
-                  </label>
-                )}
+                {ui.decisions && <Switch label="Luna" checked={AI} onCheckedChange={setAI} />}
               </>
             )}
-            <button
+            <Button
               type="button"
               onClick={onSubmit}
-              className="primary push"
+              color="primary"
+              size="sm"
+              className="ml-auto"
               disabled={ui.sending || !ui.ready}
             >
               {tab === 'issue' ? '评估 Issue' : tab === 'session' ? '读取工作区' : '搜索 Issue'}
-              <ArrowUp size={15} />
-            </button>
+              <ArrowUp width={15} height={15} />
+            </Button>
           </div>
         </div>
-        <small className="hint">
-          {tab === 'session'
-            ? '仅显示当前会话的文件状态和已记录的检查。'
-            : tab === 'issue'
-              ? '读取正文、讨论和已有参与者，评估后可选择执行方式。'
-              : AI
-                ? '将公开候选摘要和偏好发给 OpenAI Decisions 辅助排序，按 API 用量计费。'
-                : '搜索条件可留空，按本地偏好推荐开放中的 Issue。'}
-        </small>
+        {tab === 'search' && AI && (
+          <small className="hint">公开候选摘要和偏好将发给 OpenAI Decisions，按 API 用量计费。</small>
+        )}
       </form>
     </div>
   )
@@ -222,7 +219,7 @@ function SearchForm() {
 function RecordRow({ entry }: { entry: Data }) {
   const ui = useUI()
   const mode = entry.mode === 'session' ? '当前会话' : '受管执行'
-  const Icon = entry.mode === 'session' ? SquareTerminal : Workflow
+  const Icon = entry.mode === 'session' ? Terminal : AgentMode
   function open() {
     if (entry.id) return void ui.open({ workflowId: entry.id })
     if (entry.runId) return void ui.open({ runId: entry.runId })
@@ -231,18 +228,16 @@ function RecordRow({ entry }: { entry: Data }) {
   }
   return (
     <button className="record" onClick={open} disabled={ui.sending || ui.syncing}>
-      <Icon className="muted" size={16} aria-label={mode} />
+      <Icon className="muted" width={16} height={16} aria-label={mode} />
       <span className="record-info">
-        <span className="ellipsis">{label(entry.title)}</span>
+        <span className="truncate">{label(entry.title)}</span>
         <small>
           {label(entry.issue, mode) || '候选搜索'}
           {entry.updated ? ' · ' + date(entry.updated) : ''}
         </small>
       </span>
-      <span className={'tag ' + label(entry.phase)}>
-        {entry.busy ? '处理中' : displayPhase(label(entry.phase))}
-      </span>
-      <ChevronRight size={13} />
+      <Status phase={label(entry.phase)} busy={!!entry.busy} />
+      <ChevronRight width={13} height={13} />
     </button>
   )
 }
@@ -271,13 +266,19 @@ export function Home() {
           items.length > 0 && (
             <section className="history" key={title}>
               <div className="section-title">
-                <Clock size={14} />
+                <Clock width={14} height={14} />
                 <h2>{title}</h2>
                 {!all && (
-                  <button className="link push" onClick={() => ui.navigate('history')}>
+                  <Button
+                    color="secondary"
+                    variant="ghost"
+                    size="xs"
+                    className="ml-auto"
+                    onClick={() => ui.navigate('history')}
+                  >
                     全部记录
-                    <ArrowRight size={13} />
-                  </button>
+                    <ArrowRight width={13} height={13} />
+                  </Button>
                 )}
               </div>
               {items.map((item) => (
@@ -290,26 +291,31 @@ export function Home() {
           ),
       )}
       {!all && recent.length + sessions.length === 0 && inbox.length > 0 && (
-        <button className="link" onClick={() => ui.navigate('history')}>
+        <Button color="secondary" variant="ghost" size="xs" onClick={() => ui.navigate('history')}>
           <FolderOpen />
           导入已有工作区
           <ArrowRight />
-        </button>
+        </Button>
       )}
       {all && !ui.syncing && recent.length + sessions.length + inbox.length === 0 && (
         <div className="empty">
-          <Clock size={22} />
+          <Clock width={22} height={22} />
           <p>还没有任务记录</p>
-          <button className="secondary" onClick={() => ui.navigate('home')}>
+          <Button color="primary" variant="outline" size="sm" onClick={() => ui.navigate('home')}>
             开始搜索
             <ArrowRight />
-          </button>
+          </Button>
         </div>
       )}
       {all && !!ui.history.nextOffset && (
-        <button className="subtle" onClick={() => void ui.loadHistory(ui.history.nextOffset)}>
+        <Button
+          color="secondary"
+          variant="ghost"
+          size="sm"
+          onClick={() => void ui.loadHistory(ui.history.nextOffset)}
+        >
           加载更多
-        </button>
+        </Button>
       )}
     </div>
   )

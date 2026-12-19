@@ -1,20 +1,24 @@
+// Define the Tailwind and SDK layers before individual component styles.
+import './panel.css'
+import { IconButton } from './ui'
+import { Button } from '@openai/apps-sdk-ui/components/Button'
+import { AppsSDKUIProvider } from '@openai/apps-sdk-ui/components/AppsSDKUIProvider'
+import { LoadingIndicator } from '@openai/apps-sdk-ui/components/Indicator'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft,
   History,
-  LoaderCircle,
-  Maximize2,
-  Minimize2,
+  Expand,
+  Collapse,
   Plus,
-  RefreshCw,
-  ScanSearch,
+  Reload,
+  MagnifyingGlassSearch,
   X,
-} from 'lucide-react'
+} from '@openai/apps-sdk-ui/components/Icon'
 import { Context } from './common'
 import { Home } from './Home'
 import { Timeline } from './Timeline'
 import { usePanel } from './usePanel'
-import './panel.css'
 
 function App() {
   const ui = usePanel()
@@ -26,46 +30,35 @@ function App() {
         <header>
           <div className="row wrap">
             {screen === 'history' ? (
-              <button className="icon" title="返回" onClick={() => navigate(state ? 'task' : 'home')}>
+              <IconButton title="返回" onClick={() => navigate(state ? 'task' : 'home')}>
                 <ArrowLeft />
-              </button>
+              </IconButton>
             ) : (
-              <ScanSearch size={18} />
+              <MagnifyingGlassSearch width={18} height={18} />
             )}
             <strong>{screen === 'history' ? '历史记录' : 'Issue Finder'}</strong>
-            <div className="push inline">
-              {screen !== 'home' && (
-                <button
-                  title="新建搜索"
-                  className="icon"
-                  disabled={ui.sending}
-                  onClick={() => navigate('home')}
-                >
+            <div className="actions">
+              {screen !== 'home' && !ui.readOnly && (
+                <IconButton title="新建搜索" disabled={ui.sending} onClick={() => navigate('home')}>
                   <Plus />
-                </button>
+                </IconButton>
               )}
               {screen !== 'history' && (
-                <button
+                <IconButton
                   title="历史记录"
-                  className="icon"
                   disabled={!ui.ready || ui.sending}
                   onClick={() => navigate('history')}
                 >
                   <History />
-                </button>
+                </IconButton>
               )}
-              <button
-                title="刷新"
-                className="icon"
-                disabled={!ui.ready || busy}
-                onClick={() => void ui.refresh()}
-              >
-                <RefreshCw className={ui.syncing ? 'spin' : ''} />
-              </button>
+              <IconButton title="刷新" disabled={!ui.ready || busy} onClick={() => void ui.refresh()}>
+                <Reload className={ui.syncing ? 'animate-spin' : ''} />
+              </IconButton>
               {host.canExpand && (
-                <button className="icon" onClick={ui.toggleSize} title={host.full ? '退出全屏' : '全屏'}>
-                  {host.full ? <Minimize2 /> : <Maximize2 />}
-                </button>
+                <IconButton onClick={ui.toggleSize} title={host.full ? '退出全屏' : '全屏'}>
+                  {host.full ? <Collapse /> : <Expand />}
+                </IconButton>
               )}
             </div>
           </div>
@@ -74,13 +67,13 @@ function App() {
           <div role="alert" className="banner warn wrap">
             <span>{ui.error}</span>
             {ui.retry && (
-              <button className="link" onClick={ui.retry}>
+              <Button color="secondary" variant="ghost" size="xs" onClick={ui.retry}>
                 重连并核对请求
-              </button>
+              </Button>
             )}
-            <button title="关闭提示" className="icon push" onClick={ui.clearError}>
+            <IconButton title="关闭提示" className="ml-auto" onClick={ui.clearError}>
               <X />
-            </button>
+            </IconButton>
           </div>
         )}
         {ui.offline && <div className="banner wrap warn">连接暂时中断，正在从本地记录恢复…</div>}
@@ -91,7 +84,7 @@ function App() {
         )}
         {!ui.ready && !ui.error && (
           <div className="empty">
-            <LoaderCircle className="spin" size={17} />
+            <LoadingIndicator size={17} />
             <p>正在连接 Issue Finder…</p>
           </div>
         )}
@@ -107,4 +100,8 @@ function App() {
     </Context.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <AppsSDKUIProvider linkComponent="a">
+    <App />
+  </AppsSDKUIProvider>,
+)

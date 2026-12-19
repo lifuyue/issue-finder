@@ -1,5 +1,31 @@
+import { SegmentedControl } from '@openai/apps-sdk-ui/components/SegmentedControl'
+import { Checkbox } from '@openai/apps-sdk-ui/components/Checkbox'
+import { Textarea } from '@openai/apps-sdk-ui/components/Textarea'
+import { Input } from '@openai/apps-sdk-ui/components/Input'
+import { IconButton } from './ui'
+import { Button } from '@openai/apps-sdk-ui/components/Button'
 import { useState } from 'react'
-import { ArrowRight, Check, ChevronDown, Columns2, Eye, EyeOff, RotateCcw } from 'lucide-react'
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Compare,
+  Eye,
+  EyeOff,
+  ArrowRotateCcw,
+  Filter,
+  Tasks,
+  Search,
+  Sparkles,
+  PullRequestOpen,
+  Chat,
+  Users,
+  Lock,
+  ExclamationMarkCircle,
+  CheckCircle,
+  AgentMode,
+  Terminal,
+} from '@openai/apps-sdk-ui/components/Icon'
 import { Bullets, Code, Details, Facts, Link, Share, symbols, useLocked, useUI } from './common'
 import {
   issueKey,
@@ -92,6 +118,35 @@ function namedValues(values: Data, labels: Record<string, string>) {
   return Object.fromEntries(Object.entries(labels).map(([key, title]) => [title, label(values[key])]))
 }
 
+function ScoreBar({ value, name }: { value: string; name: string }) {
+  const n = Number(value)
+  if (!value || !Number.isFinite(n) || n < 0 || n > 100) return <>{value || '—'}</>
+  return (
+    <span className={'meter' + (name === '风险' ? ' risk' : '')} title={name + ' · ' + value + '/100'}>
+      <span role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={n}>
+        <i style={{ width: value + '%' }} />
+      </span>
+      <span className="tabular-nums">{value}</span>
+    </span>
+  )
+}
+
+function Breakdown({ values, labels }: { values: Data; labels: Record<string, string> }) {
+  return (
+    <div className="breakdown">
+      {Object.entries(labels).map(([key, name]) => {
+        const value = label(values[key])
+        return value !== '' ? (
+          <div key={key}>
+            <small>{name}</small>
+            <ScoreBar value={value} name={name} />
+          </div>
+        ) : null
+      })}
+    </div>
+  )
+}
+
 export function Ranking({ candidate: c }: { candidate: Data }) {
   const rec = obj(c.recommendation)
   const decision = obj(rec.decision)
@@ -100,20 +155,29 @@ export function Ranking({ candidate: c }: { candidate: Data }) {
   const evidence = Object.entries(gates).filter(([k]) => !!ranks[k])
   return (
     <div className="stack">
-      <Facts
-        items={{
-          分类: category(c.category),
-          基础分: label(rec.baseRankScore ?? c.rankScore),
-          ...namedValues(rec, factors),
-          'AI 调整': typeof decision.adjustment === 'number' ? signed(decision.adjustment) : '',
-          最终分: score(c),
-          原排名: label(rec.originalRank),
-          排名变化: label(rec.rankChange),
-        }}
-      />
-      <Bullets items={rec.reasons} />
-      <Details title="本地评分与门槛">
-        <Facts items={namedValues(obj(c.scores), localLabels)} />
+      <div className="row">
+        <strong>{category(c.category)}</strong>
+        <span className="ml-auto inline-flex items-center gap-1 tabular-nums" title="基础分 → 最终分">
+          {label(rec.baseRankScore ?? c.rankScore) !== score(c) && (
+            <>
+              {label(rec.baseRankScore ?? c.rankScore)}
+              <ArrowRight />
+            </>
+          )}
+          <strong>{score(c)}</strong>
+        </span>
+      </div>
+      <Breakdown labels={localLabels} values={obj(c.scores)} />
+      <Details title="评分依据与门槛">
+        <Facts
+          items={{
+            ...namedValues(rec, factors),
+            'AI 调整': typeof decision.adjustment === 'number' ? signed(decision.adjustment) : '',
+            原排名: label(rec.originalRank),
+            排名变化: label(rec.rankChange),
+          }}
+        />
+        <Bullets items={rec.reasons} />
         {evidence.map(([k, title]) => {
           const gate = obj(ranks[k])
           return (
@@ -133,17 +197,18 @@ export function Ranking({ candidate: c }: { candidate: Data }) {
           <Facts
             items={{
               建议: verdict(decision.verdict),
-              ...namedValues(scores, modelLabels),
+
               偏好复核: review(decision.review),
               召回: decision.recovered === true ? '已恢复候选' : '',
             }}
           />
+          <Breakdown labels={modelLabels} values={scores} />
           {!!scores.availability && (
             <Details title="参与状态与判断依据">
               <small>参与状态分布（%）</small>
-              <Facts items={namedValues(obj(scores.availability), availability)} />
+              <Breakdown labels={availability} values={obj(scores.availability)} />
               <small>各项独立信号（0–100）</small>
-              <Facts items={namedValues(scores, intentLabels)} />
+              <Breakdown labels={intentLabels} values={scores} />
             </Details>
           )}
         </Details>
@@ -155,6 +220,7 @@ export function Ranking({ candidate: c }: { candidate: Data }) {
 }
 
 function Comparison({ selected }: { selected: Data[] }) {
+  const scales = new Set([...Object.values(localLabels), ...Object.values(modelLabels).map((s) => 'AI ' + s)])
   const matrix: [string, (item: Data) => string][] = [
     ['最终分', score],
     ['分类', (c) => category(c.category)],
@@ -182,7 +248,7 @@ function Comparison({ selected }: { selected: Data[] }) {
   ]
   return (
     <div className="comparison">
-      <div className="table" tabIndex={0}>
+      <div className="table-wrap" tabIndex={0}>
         <table>
           <thead>
             <tr>
@@ -199,7 +265,22 @@ function Comparison({ selected }: { selected: Data[] }) {
                 <tr key={name}>
                   <th>{name}</th>
                   {selected.map((c) => (
-                    <td key={issueKey(obj(c.issue))}>{read(c) || '—'}</td>
+                    <td key={issueKey(obj(c.issue))}>
+                      {scales.has(name) ? (
+                        <ScoreBar name={name} value={read(c)} />
+                      ) : name === '准备条件' && read(c) ? (
+                        <span className="inline-flex items-center gap-1">
+                          {read(c) === '通过' ? (
+                            <CheckCircle width={14} height={14} className="success-icon" />
+                          ) : (
+                            <ExclamationMarkCircle width={14} height={14} className="warn" />
+                          )}
+                          {read(c)}
+                        </span>
+                      ) : (
+                        read(c) || '—'
+                      )}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -225,31 +306,31 @@ function Diagnostics({ data: d }: { data: Data }) {
   const hasAI = !!diagnostics.assistance
   return (
     <div className="stack">
-      <div className="stats">
+      <div className="stats" aria-label="筛选统计">
         {d.discoveryCount != null && (
-          <span>
-            发现 <b>{label(d.discoveryCount)}</b>
+          <span title="发现" className="inline-flex items-center gap-1">
+            <Search aria-label="发现" />
+            <b>{label(d.discoveryCount)}</b>
           </span>
         )}
         {d.filteredCount != null && (
-          <span>
-            已过滤 <b>{label(d.filteredCount)}</b>
+          <span title="已过滤" className="inline-flex items-center gap-1">
+            <Filter aria-label="已过滤" />
+            <b>{label(d.filteredCount)}</b>
           </span>
         )}
         {hasAI && (
-          <span>
-            Luna 打分 <b>{label(ai.scored)}</b>
+          <span className="inline-flex items-center gap-1" title="Luna 打分">
+            <Sparkles aria-label="Luna 打分" />
+            <b>{label(ai.scored)}</b>
           </span>
         )}
-        <span>
-          候选 <b>{rows(d.candidates).length}</b>
+        <span title="候选" className="inline-flex items-center gap-1">
+          <Tasks aria-label="候选" />
+          <b>{rows(d.candidates).length}</b>
         </span>
       </div>
-      {d.anonymous === true && (
-        <p className="muted">
-          未登录 GitHub。已限制单次搜索量，为评估和准备留出请求额度。可使用 gh auth login 登录。
-        </p>
-      )}
+      {d.anonymous === true && <p className="muted">未登录 GitHub，已预留评估和准备额度。</p>}
       <Bullets items={diagnostics.stageErrors} />
       {hasAI && (
         <>
@@ -334,20 +415,19 @@ function Candidate({
   return (
     <div className={'candidate' + (hidden ? ' dismissed' : '') + (checked ? ' selected' : '')}>
       <div className="candidate-main">
-        <input
-          type="checkbox"
+        <Checkbox
           aria-label={'对比 ' + key}
           checked={checked}
           disabled={!checked && !selectable}
-          onChange={toggle}
+          onCheckedChange={toggle}
         />
         <button className="candidate-title" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           <span className="candidate-info">
             <small>
-              <span className="num">{index + 1}</span> {key}
-              {feedback === 'read' && ' · 已读'}
-              {hidden && ' · 已忽略'}
-              {active && ' · 已选择'}
+              <span className="tabular-nums">{index + 1}</span> {key}
+              {feedback === 'read' && <Eye width={13} height={13} aria-label="已读" />}
+              {hidden && <EyeOff width={13} height={13} aria-label="已忽略" />}
+              {active && <Check width={13} height={13} aria-label="已选择" />}
             </small>
             <strong>{label(issue.title)}</strong>
           </span>
@@ -355,7 +435,7 @@ function Candidate({
             {score(c)}
             {typeof adj === 'number' && <small>AI {signed(adj)}</small>}
           </span>
-          <ChevronDown size={14} className="chevron" />
+          <ChevronDown width={14} height={14} className="chevron" />
         </button>
       </div>
       {expanded && (
@@ -380,31 +460,44 @@ function Candidate({
           {canChoose && (
             <div className="row">
               {hidden ? (
-                <button className="secondary" disabled={locked} onClick={() => send('restore')}>
-                  <RotateCcw />
+                <Button
+                  color="primary"
+                  variant="outline"
+                  size="sm"
+                  disabled={locked}
+                  onClick={() => send('restore')}
+                >
+                  <ArrowRotateCcw />
                   恢复
-                </button>
+                </Button>
               ) : (
                 <>
-                  <button
-                    className="subtle"
+                  <IconButton
+                    aria-label="已读"
+                    title="标记为已读"
                     disabled={locked || feedback === 'read'}
                     onClick={() => send('read')}
                   >
-                    {feedback === 'read' ? <Check /> : <Eye />}已读
-                  </button>
-                  <button className="subtle" disabled={locked} onClick={() => send('dismiss')}>
+                    {feedback === 'read' ? <Check /> : <Eye />}
+                  </IconButton>
+                  <IconButton
+                    title="忽略"
+                    aria-label="忽略"
+                    disabled={locked}
+                    onClick={() => send('dismiss')}
+                  >
                     <EyeOff />
-                    忽略
-                  </button>
-                  <button
-                    className="primary push"
+                  </IconButton>
+                  <Button
+                    color="primary"
+                    size="sm"
+                    className="ml-auto"
                     disabled={locked}
                     onClick={() => void ui.submit({ op: 'assess', issue: key })}
                   >
                     选择并评估
                     <ArrowRight />
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -429,14 +522,20 @@ export function Candidates({ step, meta }: { step: Step; meta: Meta }) {
       {items.length === 0 && <p>这一轮没有可展示的候选。可以更换关键词或查看筛选依据。</p>}
       {items.length > 1 && (
         <div className="row">
-          <small className="inline">
-            <Columns2 />
+          <small className="inline-flex items-center gap-1">
+            <Compare />
             勾选 2–4 项对比
           </small>
           {keys.length > 0 && (
-            <button className="link push" onClick={() => setKeys([])}>
+            <Button
+              color="secondary"
+              variant="ghost"
+              size="xs"
+              className="ml-auto"
+              onClick={() => setKeys([])}
+            >
               清除选择 · {keys.length}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -462,18 +561,25 @@ export function Candidates({ step, meta }: { step: Step; meta: Meta }) {
       </div>
       <div className="row">
         {count < items.length && (
-          <button className="link" onClick={() => setCount(items.length)}>
+          <Button color="secondary" variant="ghost" size="xs" onClick={() => setCount(items.length)}>
             查看全部 {items.length} 条<ChevronDown />
-          </button>
+          </Button>
         )}
         {!!obj(obj(d.diagnostics).search).nextPage &&
           latest?.id === step.id &&
           !ui.frames &&
           ['candidates', 'assessed', 'blocked'].includes(meta.phase) && (
-            <button className="link push" disabled={locked} onClick={() => void ui.submit({ op: 'more' })}>
+            <Button
+              color="secondary"
+              variant="ghost"
+              size="xs"
+              className="ml-auto"
+              disabled={locked}
+              onClick={() => void ui.submit({ op: 'more' })}
+            >
               下一页
               <ArrowRight />
-            </button>
+            </Button>
           )}
       </div>
     </div>
@@ -490,19 +596,24 @@ function Prepare({ issue, gate }: { issue: string; gate: Data }) {
   if (blocked && gate.bypassAvailable !== true) return null
   return (
     <div className="stack actionbox">
-      <h3>选择执行方式</h3>
-      <div className="segmented">
-        <button aria-pressed={mode === 'dispatch'} onClick={() => setMode('dispatch')}>
-          受管执行
-        </button>
-        <button aria-pressed={mode === 'session'} onClick={() => setMode('session')}>
-          当前会话
-        </button>
-      </div>
+      <SegmentedControl aria-label="执行方式" value={mode} onChange={setMode} pill={false} block size="md">
+        <SegmentedControl.Option value="dispatch">
+          <span className="inline-flex gap-1 items-center">
+            <AgentMode />
+            受管执行
+          </span>
+        </SegmentedControl.Option>
+        <SegmentedControl.Option value="session">
+          <span className="inline-flex gap-1 items-center">
+            <Terminal />
+            当前会话
+          </span>
+        </SegmentedControl.Option>
+      </SegmentedControl>
       {mode === 'session' ? (
         <>
-          <small>为当前 Codex 会话准备工作区。可读取文件变化和检查结果。</small>
-          <input
+          <Input
+            size="lg"
             aria-label="本地仓库路径"
             placeholder="已有仓库的绝对路径（可选）"
             value={checkout}
@@ -510,12 +621,17 @@ function Prepare({ issue, gate }: { issue: string; gate: Data }) {
           />
         </>
       ) : (
-        <small>准备工作区后先审核任务包，再批准启动独立 Worker。</small>
+        <small className="inline-flex items-center gap-1">
+          准备 <ArrowRight /> 审核 <ArrowRight /> 启动 Worker
+        </small>
       )}
       {blocked && (
         <label>
           请求例外的原因
-          <textarea
+          <Textarea
+            maxRows={7}
+            autoResize
+            rows={2}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="请说明为何仍要继续，由 CLI 再次校验"
@@ -523,8 +639,9 @@ function Prepare({ issue, gate }: { issue: string; gate: Data }) {
         </label>
       )}
       <div className="row">
-        <button
-          className="primary"
+        <Button
+          color="primary"
+          size="sm"
           disabled={locked || (blocked && !reason.trim())}
           onClick={() =>
             void ui.submit({
@@ -538,7 +655,7 @@ function Prepare({ issue, gate }: { issue: string; gate: Data }) {
         >
           {blocked ? '申请例外并准备' : '准备工作区'}
           <ArrowRight />
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -556,12 +673,37 @@ export function Assessment({ step, meta, current }: { step: Step; meta: Meta; cu
   const editable = current && !ui.frames && ['assessed', 'blocked', 'candidates'].includes(meta.phase)
   return (
     <div className="stack">
-      <strong>{label(issue.title)}</strong>
-      <div className="row">
-        <Link url={issue.url}>{key}</Link>
-        <small>
-          {label(issue.state)} · {label(issue.totalComments, '0')} 条评论
-        </small>
+      {label(issue.title) !== meta.title && <strong>{label(issue.title)}</strong>}
+      <div className="row issue-stats">
+        <Link url={issue.url}>{meta.issue === key ? 'GitHub' : key}</Link>
+        <span title="评论" className="inline-flex items-center gap-1">
+          <Chat aria-label="评论" />
+          {label(issue.totalComments, '0')}
+        </span>
+        {Array.isArray(issue.assignees) && (
+          <span title="指派" className="inline-flex items-center gap-1">
+            <Users aria-label="指派" />
+            {issue.assignees.length}
+          </span>
+        )}
+        {comp.openPrRefs != null && (
+          <span title="开放 PR" className="inline-flex items-center gap-1">
+            <PullRequestOpen aria-label="开放 PR" />
+            {label(comp.openPrRefs)}
+          </span>
+        )}
+        {issue.locked === true && <Lock width={14} height={14} aria-label="讨论锁定" />}
+        <span className="ml-auto inline-flex items-center gap-1">
+          <Share
+            selection={{
+              workflowId: meta.id,
+              issue: key,
+              title: issue.title,
+              assessment: c,
+              prepareGate: gate,
+            }}
+          />
+        </span>
       </div>
       {d.reason != null && <p className="warn">{label(d.reason)}</p>}
       {d.assessmentError != null && <p className="warn">{label(d.assessmentError)}</p>}
@@ -578,59 +720,58 @@ export function Assessment({ step, meta, current }: { step: Step; meta: Meta; cu
         ))}
         {!rows(issue.comments).length && <small>本页没有评论</small>}
         {!!issue.nextCommentsPage && editable && (
-          <button className="link" disabled={disabled} onClick={() => void ui.submit({ op: 'comments' })}>
+          <Button
+            color="secondary"
+            variant="ghost"
+            size="xs"
+            disabled={disabled}
+            onClick={() => void ui.submit({ op: 'comments' })}
+          >
             继续读取讨论
             <ArrowRight />
-          </button>
+          </Button>
         )}
       </Details>
-      <Facts
-        items={{
-          已分配: symbols(issue.assignees) || '无',
-          讨论锁定: issue.locked === true ? '是' : '否',
-          竞争情况: label(comp.competitionBand),
-          '开放 PR': label(comp.openPrRefs),
-          认领留言: label(comp.claimComments),
-          正在处理: label(comp.workingComments),
-        }}
-      />
+      <Details title="参与情况">
+        <Facts
+          items={{
+            状态: label(issue.state),
+            已分配: symbols(issue.assignees) || '无',
+            讨论锁定: issue.locked === true ? '是' : '否',
+            竞争情况: label(comp.competitionBand),
+            '开放 PR': label(comp.openPrRefs),
+            认领留言: label(comp.claimComments),
+            正在处理: label(comp.workingComments),
+          }}
+        />
+        {!!d.competition && <Code value={d.competition} />}
+      </Details>
       {!!d.assessment && (
         <Details title={'评分依据 · ' + score(c)}>
           <Ranking candidate={c} />
         </Details>
       )}
-      {!!d.competition && (
-        <Details title="参与者与相关变更">
-          <Code value={d.competition} />
-        </Details>
-      )}
       <Bullets items={d.warnings} />
       {d.prepareGate != null && (
         <div className={gate.defaultAllowed ? 'gate' : 'gate warn'}>
-          <strong>{gate.defaultAllowed ? '可以准备工作区' : '准备条件未通过'}</strong>
+          <strong className="inline-flex items-center gap-1">
+            {gate.defaultAllowed ? <CheckCircle className="success-icon" /> : <ExclamationMarkCircle />}
+            {gate.defaultAllowed ? '可以准备工作区' : '准备条件未通过'}
+          </strong>
           <Bullets items={gate.reasons} />
         </div>
       )}
-      <div className="row">
-        <Share
-          selection={{
-            workflowId: meta.id,
-            issue: key,
-            title: issue.title,
-            assessment: c,
-            prepareGate: gate,
-          }}
-        />
-      </div>
       {editable && !!d.prepareGate && <Prepare issue={key} gate={gate} />}
       {editable && !d.prepareGate && (
-        <button
-          className="secondary"
+        <Button
+          color="primary"
+          variant="outline"
+          size="sm"
           disabled={disabled}
           onClick={() => void ui.submit({ op: 'assess', issue: key })}
         >
           重新评估
-        </button>
+        </Button>
       )}
     </div>
   )

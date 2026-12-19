@@ -3,6 +3,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -11,5 +12,5 @@
     "types": ["vite/client", "node"],
     "noEmit": true
   },
-  "include": ["src", "test", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "test", "lab", "vite.config.ts", "playwright.config.ts"]
 }

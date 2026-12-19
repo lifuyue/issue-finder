@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as bridge from './bridge'
 import {
   apply,
+  firstFrame,
   label,
   live,
   replay,
@@ -23,6 +24,7 @@ export function usePanel() {
   const [initial, setInitial] = useState<Data>({})
   const [focus, setFocus] = useState('')
   const [decisions, setDecisions] = useState(false)
+  const [readOnly, setReadOnly] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -106,7 +108,7 @@ export function usePanel() {
   }
 
   async function submit(args: Data, again?: Data) {
-    if (inFlight.current || frames || (screen === 'task' && state?.view.meta.busy)) return
+    if (readOnly || inFlight.current || frames || (screen === 'task' && state?.view.meta.busy)) return
     const generation = ++version.current
     const m = screen === 'task' ? state?.view.meta : undefined
     const request = again ?? {
@@ -151,11 +153,12 @@ export function usePanel() {
         setInitial(input)
         setReady(true)
         setDecisions(!!data.capabilities?.decisions)
+        setReadOnly(!!data.capabilities?.readOnly)
         if (data.history) setHistory(data)
         if (data.snapshot) {
           display(data)
           setFocus(label(input.nodeId, label(input.view)))
-          if (input.view === 'replay') void readFrames(snapshot(data))
+          if (input.view === 'replay') void readFrames(snapshot(data), label(input.nodeId))
         } else if (input.view === 'history') setScreen('history')
         else if (bridge.savedFlow() && !Object.keys(input).length)
           void open({ workflowId: bridge.savedFlow() })
@@ -234,7 +237,7 @@ export function usePanel() {
     }
   }, [state, screen, frames, sending, catchingUp])
 
-  async function readFrames(current: State) {
+  async function readFrames(current: State, nodeId?: string) {
     reset()
     const generation = version.current
     const id = current.view.meta.id
@@ -259,8 +262,9 @@ export function usePanel() {
       const end = replay(list, list.length)
       if (end?.view.meta.id !== id || end.cursor !== current.cursor || list.length !== current.cursor)
         throw Error('历史记录不完整')
+      const start = nodeId ? firstFrame(list, nodeId) : 1
       setFrames(list)
-      setPosition(1)
+      setPosition(start)
     } catch (e) {
       if (generation === version.current) {
         setFrames(undefined)
@@ -294,10 +298,22 @@ export function usePanel() {
     return loadHistory()
   }
 
+  function replayAt(nodeId: string) {
+    if (!state || syncing || sending) return
+    if (!frames) return readFrames(state, nodeId)
+    setPlaying(false)
+    try {
+      setPosition(firstFrame(frames, nodeId))
+    } catch (e) {
+      notify(e)
+    }
+  }
+
   return {
     host,
     history,
     decisions,
+    readOnly,
     state,
     screen,
     initial,
@@ -323,6 +339,7 @@ export function usePanel() {
     notify,
     setNotice,
     clearError: () => setError(''),
+    replayAt,
     toggleReplay: () => state && (frames ? refresh() : readFrames(state)),
     toggleSize: () =>
       void bridge

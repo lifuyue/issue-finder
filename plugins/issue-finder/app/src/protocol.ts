@@ -64,7 +64,7 @@ export interface PanelData {
   snapshot?: View
   cursor?: number
   workflowId?: string
-  capabilities?: { decisions: boolean }
+  capabilities?: { decisions: boolean; readOnly?: boolean }
   history?: Data[]
   runs?: Data[]
   inbox?: Data[]
@@ -125,6 +125,17 @@ export function apply(state: State, batch: PanelData) {
 
 export function replay(frames: Frame[], count: number): State | undefined {
   return frames.slice(0, count).reduce<State | undefined>(reduce, undefined)
+}
+
+// A reconnected worker can deliver earlier events in a later batch. Seek by
+// the first projection containing this node, never by the nearest wall time.
+export function firstFrame(frames: Frame[], nodeId: string): number {
+  let state: State | undefined
+  for (const frame of frames) {
+    state = reduce(state, frame)
+    if (state.view.nodes.some((node) => node.id === nodeId)) return frame.cursor
+  }
+  throw Error('历史记录中找不到此活动')
 }
 
 export function group(steps: Step[]) {

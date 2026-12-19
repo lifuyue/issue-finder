@@ -1,9 +1,88 @@
+import { RadioGroup } from '@openai/apps-sdk-ui/components/RadioGroup'
+import { Textarea } from '@openai/apps-sdk-ui/components/Textarea'
+import { Input } from '@openai/apps-sdk-ui/components/Input'
+import { Button } from '@openai/apps-sdk-ui/components/Button'
 import { useState } from 'react'
-import { ArrowRight, Check, CornerDownLeft, GitBranch, RotateCcw, Send, X } from 'lucide-react'
+import {
+  ArrowRight,
+  Check,
+  ArrowCurvedLeft,
+  Branch,
+  Clock,
+  Folder,
+  Globe,
+  GlobeOffRealTimeSearch,
+  LockKeyHole,
+  EditPencil,
+  Agent,
+  Stack,
+  ArrowRotateCcw,
+  ArrowUp,
+  X,
+} from '@openai/apps-sdk-ui/components/Icon'
 import { Bullets, Code, Confirm, Details, Facts, Mark, Share, symbols, useLocked, useUI } from './common'
 import { displayPhase, label, lines, obj, rows, type Data, type Meta, type Step } from './protocol'
 
-export function Review({ step, meta }: { step: Step; meta: Meta }) {
+function Workspace({ path, branch }: { path: string; branch: string }) {
+  if (!path && !branch) return null
+  return (
+    <details className="workspace">
+      <summary>
+        <Folder width={16} height={16} />
+        <span className="truncate" title={path}>
+          {path.split('/').filter(Boolean).at(-1) || path}
+        </span>
+        {branch && (
+          <>
+            <Branch width={15} height={15} />
+            <span title={branch} className="truncate">
+              {branch}
+            </span>
+          </>
+        )}
+      </summary>
+      <p className="font-mono text-xs">{path}</p>
+      {branch && <p className="font-mono text-xs">{branch}</p>}
+    </details>
+  )
+}
+
+function Permissions({ data }: { data: Data }) {
+  const r = obj(data.runtimePolicy)
+  const write = r.sandbox === 'workspaceWrite'
+  const Access = write ? EditPencil : LockKeyHole
+  const Network = r.networkAccess ? Globe : GlobeOffRealTimeSearch
+  return (
+    <div className="scope row">
+      {!!r.sandbox && (
+        <span className="inline-flex items-center gap-1">
+          <Access />
+          {write ? '工作区可写' : label(r.sandbox)}
+        </span>
+      )}
+      {r.networkAccess != null && (
+        <span className="inline-flex items-center gap-1">
+          <Network />
+          {r.networkAccess ? '允许联网' : '网络受限'}
+        </span>
+      )}
+      {typeof r.maxTimeSeconds === 'number' && (
+        <span className="inline-flex items-center gap-1" title="运行时限">
+          <Clock />
+          {r.maxTimeSeconds % 60 ? r.maxTimeSeconds + ' 秒' : r.maxTimeSeconds / 60 + ' 分钟'}
+        </span>
+      )}
+      {r.maxAttempts != null && (
+        <span className="inline-flex items-center gap-1" title="尝试上限">
+          <ArrowRotateCcw />
+          最多 {label(r.maxAttempts)} 次
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function Review({ step, meta, taskPackage }: { step: Step; meta: Meta; taskPackage?: Data }) {
   const ui = useUI()
   const locked = useLocked()
   const d = step.data
@@ -16,46 +95,62 @@ export function Review({ step, meta }: { step: Step; meta: Meta }) {
     step.status === 'needs_input' && !ui.frames && meta.phase === (review ? 'review' : 'proposed')
   return (
     <div className="stack">
-      <p>{label(d.prompt)}</p>
-      <Facts
-        items={{
-          Issue: label(d.issueKey),
-          工作区: label(workspace.path ?? meta.workspace),
-          分支: label(workspace.branch),
-          当前变更: workspace.dirty === true ? '有未提交的变更' : '',
-          目标: label(task.goal),
-          执行器: label(d.agentId),
-          线程: label(d.selectedThreadId, d.executionMode === 'start_thread' ? '新建 Codex 线程' : ''),
-          审核状态: displayPhase(label(d.decision)),
-        }}
+      {!!task.goal && <p>{label(task.goal)}</p>}
+      <Workspace
+        path={label(workspace.path ?? meta.workspace)}
+        branch={label(workspace.branch ?? obj(taskPackage?.workspace).branch)}
       />
-      <Bullets items={task.constraints} />
-      {!!task.expected_output && (
-        <Details title="预期交付">
-          <Bullets items={task.expected_output} />
-        </Details>
+      {workspace.dirty === true && <p className="warn">工作区有未提交的变更</p>}
+      {!!taskPackage && <Permissions data={taskPackage} />}
+      {!review && (
+        <p className="inline-flex items-center gap-1 muted" title={label(d.selectedThreadId)}>
+          <Agent />
+          {[
+            label(d.agentId),
+            d.selectedThreadId ? '继续原线程' : d.executionMode === 'start_thread' ? '新建线程' : '',
+            '发布需另行确认',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
       )}
-      {!review && <small>启动后，Supervisor 将在批准的工作区运行。发布 GitHub 评论另行确认。</small>}
+      <Details title={review ? '约束与交付' : '审批原文'}>
+        <p className="prose">{label(d.prompt)}</p>
+        {!!d.selectedThreadId && <Facts items={{ 线程: label(d.selectedThreadId) }} />}
+        <Bullets items={task.constraints} />
+        <Bullets items={task.expected_output} />
+        {!actionable && <small>{displayPhase(label(d.decision))}</small>}
+      </Details>
       {actionable &&
         (!reject ? (
           <div className="row">
-            <button
-              className="primary"
+            <Button
+              color="primary"
+              size="sm"
               disabled={locked}
               onClick={() => void ui.submit({ op: review ? 'review' : 'approve' })}
             >
               <Check />
               {review ? '批准任务包' : '批准并启动'}
-            </button>
-            <button className="secondary" disabled={locked} onClick={() => showReject(true)}>
+            </Button>
+            <Button
+              color="primary"
+              variant="outline"
+              size="sm"
+              disabled={locked}
+              onClick={() => showReject(true)}
+            >
               <X />
               拒绝
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="stack">
             {review && (
-              <textarea
+              <Textarea
+                rows={2}
+                autoResize
+                maxRows={7}
                 aria-label="拒绝原因"
                 placeholder="说明拒绝原因（可选）"
                 value={reason}
@@ -63,16 +158,18 @@ export function Review({ step, meta }: { step: Step; meta: Meta }) {
               />
             )}
             <div className="row">
-              <button
-                className="secondary danger"
+              <Button
+                color="danger"
+                variant="outline"
+                size="sm"
                 disabled={locked}
                 onClick={() => void ui.submit({ op: review ? 'rejectReview' : 'reject', reason })}
               >
                 确认拒绝
-              </button>
-              <button className="subtle" onClick={() => showReject(false)}>
+              </Button>
+              <Button color="secondary" variant="ghost" size="sm" onClick={() => showReject(false)}>
                 取消
-              </button>
+              </Button>
             </div>
           </div>
         ))}
@@ -142,7 +239,10 @@ function Questions({ request }: { request: Data }) {
   return (
     <div className="stack">
       {answer ? (
-        <textarea
+        <Textarea
+          rows={2}
+          autoResize
+          maxRows={7}
           placeholder="输入答复…"
           aria-label="答复"
           value={answers.answer ?? ''}
@@ -156,24 +256,28 @@ function Questions({ request }: { request: Data }) {
           const update = (v: string) => setAnswers({ ...answers, [id]: v })
           return (
             <fieldset className="stack" key={id}>
-              <legend>{label(q.header)}</legend>
+              <legend className="sr-only">{label(q.header)}</legend>
               <p>{label(q.question)}</p>
-              {options.map((option) => (
-                <label key={label(option.label)} className="choice">
-                  <input
-                    type="radio"
-                    name={id}
-                    checked={value === option.label}
-                    onChange={() => update(label(option.label))}
-                  />
-                  <span>
-                    {label(option.label)}
-                    <small>{label(option.description)}</small>
-                  </span>
-                </label>
-              ))}
+              {options.length > 0 && (
+                <RadioGroup
+                  aria-label={label(q.header, label(q.question))}
+                  name={id}
+                  value={value}
+                  onChange={update}
+                >
+                  {options.map((option) => (
+                    <RadioGroup.Item key={label(option.label)} value={label(option.label)} block>
+                      <span className="flex flex-col">
+                        {label(option.label)}
+                        {!!option.description && <small>{label(option.description)}</small>}
+                      </span>
+                    </RadioGroup.Item>
+                  ))}
+                </RadioGroup>
+              )}
               {(!options.length || q.isOther === true) && (
-                <input
+                <Input
+                  size="lg"
                   aria-label={label(q.header, '答复')}
                   value={value}
                   onChange={(e) => update(e.target.value)}
@@ -185,10 +289,10 @@ function Questions({ request }: { request: Data }) {
         })
       )}
       <div className="row">
-        <button className="primary" onClick={respond} disabled={!valid || locked}>
+        <Button color="primary" size="sm" onClick={respond} disabled={!valid || locked}>
           提交答复
-          <CornerDownLeft />
-        </button>
+          <ArrowCurvedLeft />
+        </Button>
       </div>
     </div>
   )
@@ -208,29 +312,43 @@ export function Request({ step, meta }: { step: Step; meta: Meta }) {
   const available = Array.isArray(d.availableDecisions) ? d.availableDecisions : null
   return (
     <div className="stack">
-      <p>
-        {label(
-          d.message ?? d.reason ?? d.failureReason ?? d.summary,
-          r.method === undefined ? '' : label(r.method),
-        )}
-      </p>
-      {!!d.command && <Code value={d.command} />}
-      <Facts
-        items={{
-          目录: label(d.cwd),
-          写入范围: label(d.grantRoot),
-          工具: label(d.tool),
-          区段: label(args.section),
-          结果: label(args.summary),
-        }}
-      />
-      {(!!d.permissions || !!d.additionalPermissions || !!d.networkApprovalContext) && (
-        <Code value={d.permissions ?? d.additionalPermissions ?? d.networkApprovalContext} />
-      )}
-      {!!d.arguments && (
-        <Details title="工具参数" open={d.tool === 'submit_result'}>
-          <Code value={args} />
-        </Details>
+      {r.kind === 'workerTool' ? (
+        <>
+          <p className="inline-flex items-center gap-1">
+            <Stack />
+            {label(d.server)} / {label(d.tool)}{' '}
+            {args.section && typeof args.section === 'string' ? ' · ' + args.section : ''}
+          </p>
+          {!!args.summary && <p className="prose">{label(args.summary)}</p>}
+          {!!args.changedFiles && <Bullets items={args.changedFiles} />}
+          {!!args.validation && <Checks items={args.validation} />}
+          {!!args.failureReason && <p className="warn">{label(args.failureReason)}</p>}
+          <Bullets items={args.residualRisks} />
+          <Details title="工具参数">
+            <p>{label(d.message)}</p>
+            <Code value={args} />
+          </Details>
+        </>
+      ) : (
+        <>
+          {!!(d.message || d.reason || d.failureReason || d.summary) && (
+            <p>{label(d.message ?? d.reason ?? d.failureReason ?? d.summary)}</p>
+          )}
+          {!!d.command && <Code value={d.command} />}
+          <Facts
+            items={{
+              目录: label(d.cwd),
+              写入范围: label(d.grantRoot),
+              工具: label(d.tool),
+              区段: label(args.section),
+              结果: label(args.summary),
+            }}
+          />
+          {[d.permissions, d.additionalPermissions, d.networkApprovalContext, d.arguments].map((v, i) =>
+            v != null ? <Code key={i} value={v} /> : null,
+          )}
+          {!question && !supported && <small>{label(r.method)}</small>}
+        </>
       )}
       {r.redacted === true && <p className="warn">部分内容已隐藏，无法在此批准。</p>}
       {active && question ? (
@@ -238,25 +356,51 @@ export function Request({ step, meta }: { step: Step; meta: Meta }) {
       ) : active && supported ? (
         <div className="row">
           {r.kind !== 'elicitation' && (!available || available.includes('accept')) && (
-            <button className="primary" disabled={locked || !!r.redacted} onClick={() => reply('accept')}>
+            <Button
+              color="primary"
+              size="sm"
+              disabled={locked || !!r.redacted}
+              onClick={() => reply('accept')}
+            >
               <Check />
               {permission ? '本轮允许' : '仅本次允许'}
-            </button>
+            </Button>
           )}
           {(!available || available.includes('decline')) && (
-            <button className="secondary" disabled={locked} onClick={() => reply('decline')}>
+            <Button
+              color="primary"
+              variant="outline"
+              size="sm"
+              disabled={locked}
+              onClick={() => reply('decline')}
+            >
               <X />
               拒绝
-            </button>
+            </Button>
           )}
         </div>
       ) : active ? (
         <small>该请求需在原生客户端处理。</small>
-      ) : (
+      ) : step.status !== 'needs_input' ? (
         <small>{displayPhase(step.status)}</small>
-      )}
+      ) : null}
       {active && r.kind === 'elicitation' && <p>此服务的表单需要在原生客户端确认。</p>}
-      {!active && !!d.questions && <Code value={d.questions} />}
+      {!active &&
+        rows(d.questions).map((q, i) => (
+          <div key={i} className="stack">
+            <p>{label(q.question)}</p>
+            <div className="choices">
+              {rows(q.options).map((o, i) => (
+                <div className="choice" key={i}>
+                  <span>
+                    {label(o.label)}
+                    <small>{label(o.description)}</small>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
     </div>
   )
 }
@@ -288,26 +432,30 @@ export function Publication({ step, meta }: { step: Step; meta: Meta }) {
         <>
           <small>批准后仍需单独确认发布。</small>
           <div className="row">
-            <button
-              className="primary"
+            <Button
+              color="primary"
+              size="sm"
               disabled={locked || !!d.redacted}
               onClick={() => void ui.submit({ op: 'approveComment' })}
             >
               批准草稿
-            </button>
-            <button
-              className="secondary"
+            </Button>
+            <Button
+              color="primary"
+              variant="outline"
+              size="sm"
               disabled={locked}
               onClick={() => void ui.submit({ op: 'rejectComment' })}
             >
               拒绝
-            </button>
+            </Button>
           </div>
         </>
       )}
       {active && (d.status === 'approved' || failed) && (
         <div className="row">
           <Confirm
+            key={meta.version}
             title={failed ? '重试发布' : '发布评论'}
             disabled={locked || !!d.redacted}
             description={
@@ -324,7 +472,7 @@ export function Publication({ step, meta }: { step: Step; meta: Meta }) {
   )
 }
 
-const checkLabels: Record<string, string> = {
+export const checkLabels: Record<string, string> = {
   provenance: '任务与上下文一致',
   changed_files: '文件变更记录',
   success_criteria: '验收条件',
@@ -367,11 +515,7 @@ export function Session({ data: d }: { data: Data }) {
   const result = obj(d.lastResult)
   return (
     <div className="stack">
-      <p className="inline">
-        <GitBranch />
-        {label(workspace.branch)}
-      </p>
-      <p className="muted">{label(workspace.path)}</p>
+      <Workspace path={label(workspace.path)} branch={label(workspace.branch)} />
       <Facts
         items={{
           状态: displayPhase(label(d.status)),
@@ -390,7 +534,9 @@ export function Session({ data: d }: { data: Data }) {
         </>
       )}
       <Bullets items={d.warnings} />
-      <Share selection={{ workspace, taskId: d.taskId, changes, summary: result.summary }} />
+      <div className="row session-share">
+        <Share selection={{ workspace, taskId: d.taskId, changes, summary: result.summary }} />
+      </div>
     </div>
   )
 }
@@ -405,14 +551,17 @@ export function Controls({ meta: m }: { meta: Meta }) {
   if (m.phase === 'session')
     return (
       <div className="actionbox stack">
-        <strong>当前会话继续实现</strong>
-        <p className="muted">请在 Codex 会话中完成修改和验证。此处只读取任务记录与工作区变化。</p>
         <div className="row">
-          <button className="secondary" disabled={locked} onClick={() => act('session')}>
-            <RotateCcw />
+          <Button
+            color="primary"
+            variant="outline"
+            size="sm"
+            disabled={locked}
+            onClick={() => act('session')}
+          >
+            <ArrowRotateCcw />
             读取工作区状态
-          </button>
-          <Share selection={{ workflowId: m.id, issue: m.issue, workspace: m.workspace }} />
+          </Button>
         </div>
       </div>
     )
@@ -422,14 +571,15 @@ export function Controls({ meta: m }: { meta: Meta }) {
   if (phase === 'reviewed' || phase === 'prepared' || phase === 'approved')
     return (
       <div className="row actionbox">
-        <button
-          className="primary"
+        <Button
+          color="primary"
+          size="sm"
           disabled={locked}
           onClick={() => act(phase === 'reviewed' ? 'propose' : phase === 'prepared' ? 'import' : 'execute')}
         >
           {phase === 'reviewed' ? '创建新提案' : phase === 'prepared' ? '导入审核' : '启动已批准的任务'}
           <ArrowRight />
-        </button>
+        </Button>
       </div>
     )
   if (['running', 'needs_user'].includes(phase) && m.turnId) {
@@ -438,7 +588,10 @@ export function Controls({ meta: m }: { meta: Meta }) {
     return (
       <div className="control stack">
         {open && (
-          <textarea
+          <Textarea
+            rows={2}
+            autoResize
+            maxRows={7}
             autoFocus
             placeholder="只补充当前轮次所需的信息…"
             aria-label="补充指令"
@@ -450,8 +603,9 @@ export function Controls({ meta: m }: { meta: Meta }) {
         <div className="row">
           {open ? (
             <>
-              <button
-                className="primary"
+              <Button
+                color="primary"
+                size="sm"
                 disabled={locked || !message.trim()}
                 onClick={() => {
                   act('steer', { message })
@@ -459,20 +613,26 @@ export function Controls({ meta: m }: { meta: Meta }) {
                   setMessage('')
                 }}
               >
-                <Send />
+                <ArrowUp />
                 发送指令
-              </button>
-              <button className="subtle" onClick={() => setOpen(false)}>
+              </Button>
+              <Button color="secondary" variant="ghost" size="sm" onClick={() => setOpen(false)}>
                 取消
-              </button>
+              </Button>
             </>
           ) : (
-            <button className="secondary" disabled={locked} onClick={() => setOpen(true)}>
-              <CornerDownLeft />
+            <Button
+              color="primary"
+              variant="outline"
+              size="sm"
+              disabled={locked}
+              onClick={() => setOpen(true)}
+            >
+              <ArrowCurvedLeft />
               补充指令
-            </button>
+            </Button>
           )}
-          <div className="push">
+          <div className="ml-auto">
             <Confirm
               title="中断"
               danger
@@ -487,7 +647,7 @@ export function Controls({ meta: m }: { meta: Meta }) {
   }
   const retry =
     !!m.runId && ['failed', 'partial', 'cancelled', 'rejected', 'unconfirmed', 'disconnected'].includes(phase)
-  if (!retry && !m.outcome) return null
+  if (!retry && (!m.outcome || m.github)) return null
   return (
     <div className="stack actionbox">
       {retry && (
@@ -502,11 +662,10 @@ export function Controls({ meta: m }: { meta: Meta }) {
       )}
       <div className="row">
         {!!m.outcome && !m.github && (
-          <button className="secondary" disabled={locked} onClick={() => act('draft')}>
+          <Button color="primary" variant="outline" size="sm" disabled={locked} onClick={() => act('draft')}>
             生成评论草稿
-          </button>
+          </Button>
         )}
-        <Share selection={{ workflowId: m.id, issue: m.issue, runId: m.runId, outcome: m.outcome }} />
       </div>
     </div>
   )

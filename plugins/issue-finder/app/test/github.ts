@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { once } from 'node:events'
 
-export async function fixture() {
+export async function fixture(parser?: string) {
   const root = mkdtempSync(resolve(tmpdir(), 'panel-git-'))
   const repositories = ['argparse', 'sprout', 'console-kit']
   const titles = [
@@ -23,7 +23,9 @@ export async function fixture() {
       id: i + 1,
       number: 1,
       title: titles[i],
-      body: 'Steps to reproduce: run the Rust CLI parser with a repeated flag. The parser currently panics in src/lib.rs. Expected behavior is a graceful error. Actual behavior is a panic. Suggested fix: guard the empty parse branch and verify with cargo test.',
+      body: parser
+        ? 'Steps to reproduce: parse repeated flags --port 80 --port 81 in the Rust parser. Actual behavior: assertion panic in src/lib.rs. Expected behavior: select one value without a panic, or None for empty input. Add regression tests for both cases.'
+        : 'Steps to reproduce: run the Rust CLI parser with a repeated flag. The parser currently panics in src/lib.rs. Expected behavior is a graceful error. Actual behavior is a panic. Suggested fix: guard the empty parse branch and verify with cargo test.',
       html_url: 'https://github.com/owner/' + repo + '/issues/1',
       repository_url: api + '/repos/owner/' + repo,
       labels: [{ name: 'good first issue' }],
@@ -40,7 +42,7 @@ export async function fixture() {
   for (const repo of repositories) {
     const cwd = resolve(root, repo + '.git')
     mkdirSync(resolve(cwd, 'src'), { recursive: true })
-    writeFileSync(resolve(cwd, 'src/lib.rs'), 'pub fn parse() {}\n')
+    writeFileSync(resolve(cwd, 'src/lib.rs'), parser ?? 'pub fn parse() {}\n')
     writeFileSync(
       resolve(cwd, 'Cargo.toml'),
       '[package]\nname="local-fixture"\nversion="0.1.0"\nedition="2021"\n',
@@ -77,7 +79,8 @@ export async function fixture() {
     } else if (path === '/search/issues') {
       searches.push(new URL(req.url!, api).searchParams)
       body = { total_count: 3, incomplete_results: false, items: repositories.map(issue) }
-    } else if (path.endsWith('/issues/1')) body = issue(repo)
+    } else if (!repositories.includes(repo)) res.statusCode = 404
+    else if (path.endsWith('/issues/1')) body = issue(repo)
     else if (path.endsWith('/comments'))
       body = [
         {
@@ -99,8 +102,8 @@ export async function fixture() {
         full_name: 'owner/' + repo,
         name: repo,
         description: 'Rust CLI parser developer tools',
-        stargazers_count: 2500,
-        forks_count: 220,
+        stargazers_count: repo === 'argparse' ? 12500 : repo === 'sprout' ? 2500 : 780,
+        forks_count: repo === 'argparse' ? 560 : 220,
         subscribers_count: 50,
         open_issues_count: 12,
         pushed_at: created,
