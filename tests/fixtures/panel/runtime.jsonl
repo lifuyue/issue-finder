@@ -1,0 +1,12 @@
+{"method":"turn/started","params":{"threadId":"worker","turn":{"id":"turn-a","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"worker","turnId":"turn-a","item":{"type":"reasoning","id":"private","text":"INTERNAL_SENTINEL"}}}
+{"method":"item/started","params":{"threadId":"worker","turnId":"older","item":{"type":"agentMessage","id":"foreign","text":"UNRELATED_SENTINEL"}}}
+{"method":"item/started","params":{"threadId":"worker","turnId":"turn-a","item":{"type":"commandExecution","id":"first","command":"cargo test","status":"inProgress","env":{"SOME_VALUE":"ENV_SENTINEL"}}}}
+{"method":"item/started","params":{"threadId":"worker","turnId":"turn-a","item":{"type":"commandExecution","id":"second","command":"cargo fmt --check","status":"inProgress"}}}
+{"method":"item/commandExecution/outputDelta","params":{"threadId":"worker","turnId":"turn-a","itemId":"first","delta":"compiling\nAuthorization: Bear"}}
+{"method":"item/commandExecution/outputDelta","params":{"threadId":"worker","turnId":"turn-a","itemId":"first","delta":"er SECRET_SENTINEL\n"}}
+{"method":"item/completed","params":{"threadId":"worker","turnId":"turn-a","item":{"type":"commandExecution","id":"second","command":"cargo fmt --check","exitCode":0,"status":"completed"}}}
+{"method":"runtime/lagged","params":{"threadId":"worker","skipped":21}}
+{"method":"turn/diff/updated","params":{"threadId":"worker","turnId":"turn-a","diff":"--- a/lib.rs\n+++ b/lib.rs\n+let next = 1;\n"}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"worker","turnId":"turn-a","tokenUsage":{"total":{"totalTokens":310}}}}
+{"method":"turn/completed","params":{"threadId":"worker","turn":{"id":"turn-a","status":"completed"}}}

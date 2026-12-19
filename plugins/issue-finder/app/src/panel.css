@@ -1,0 +1,424 @@
+@import 'tailwindcss' source(none);
+@import '@openai/apps-sdk-ui/css';
+@import './activity.css';
+@source "../node_modules/@openai/apps-sdk-ui";
+@source "./";
+
+:root {
+  --bg: var(--color-background-primary, var(--color-surface));
+  --fg: var(--color-text-primary, var(--color-text));
+  --muted: var(--color-text-secondary);
+  --line: var(--color-border);
+  --strong: var(--color-border-strong);
+  --soft: var(--color-surface-secondary);
+  --hover: var(--alpha-04);
+  --ok: var(--color-text-success);
+  --warn: var(--color-text-warning);
+  --danger: var(--color-text-danger);
+  --accent: var(--color-text-info);
+  --tint: var(--color-background-info-soft-alpha);
+  --good: var(--color-background-success-soft-alpha);
+  --spot: var(--color-background-danger-soft-alpha);
+}
+body {
+  @apply text-sm;
+  color: var(--fg);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.app {
+  height: min(100dvh, var(--available, 740px));
+  @apply flex flex-col overflow-hidden;
+}
+.fullscreen {
+  height: 100dvh;
+}
+.scroll {
+  @apply flex-1 overflow-auto overscroll-contain min-h-0 scroll-p-3;
+}
+.wrap {
+  width: 100%;
+  max-width: 840px;
+  padding-inline: clamp(14px, 4vw, 28px);
+  margin-inline: auto;
+  min-width: 0;
+}
+header {
+  @apply border-b border-default;
+}
+header .wrap {
+  @apply flex-nowrap py-2;
+}
+header .actions {
+  @apply -mr-1 ml-auto flex items-center gap-0.5;
+}
+.banner {
+  @apply flex items-center gap-2 py-2 text-xs border-b border-default;
+}
+.banner > span {
+  max-height: 5rem;
+  overflow: auto;
+}
+.empty {
+  @apply flex flex-col items-center gap-3 py-8 text-secondary;
+}
+.row,
+.section-title,
+.stats {
+  @apply flex items-center gap-2 flex-wrap;
+}
+.stack,
+.inset {
+  @apply min-w-0 flex flex-col gap-3;
+}
+.stack > *,
+.inset > * {
+  min-width: 0;
+}
+.row:empty,
+.stack:empty,
+.facts:empty,
+.tail:empty,
+.inset:empty,
+.step-body:empty,
+.breakdown:empty {
+  display: none;
+}
+small,
+.muted,
+.timing {
+  @apply text-xs text-secondary;
+}
+strong,
+h1,
+h2,
+h3 {
+  @apply font-medium;
+}
+.warn,
+.mark:is(.failed, .blocked, .disconnected) {
+  color: var(--danger);
+}
+.success-icon,
+.mark:is(.succeeded, .posted, .completed) {
+  color: var(--ok);
+}
+.mark.needs_input {
+  color: var(--warn);
+}
+.mark {
+  @apply inline-flex shrink-0 items-center;
+}
+.prose {
+  @apply max-h-80 overflow-auto whitespace-pre-wrap select-text;
+}
+.bullets {
+  @apply list-disc pl-5 space-y-1;
+}
+.count {
+  @apply inline-flex gap-1 font-mono text-xs;
+}
+.count span:first-child {
+  color: var(--ok);
+}
+.count span:last-child {
+  color: var(--danger);
+}
+.facts {
+  @apply grid grid-cols-1 gap-2 md:grid-cols-2;
+}
+.facts > div {
+  @apply grid grid-cols-[minmax(72px,25%)_1fr] gap-2 text-xs;
+}
+.facts dt {
+  @apply text-secondary;
+}
+button:not(:disabled),
+select,
+summary {
+  cursor: pointer;
+}
+button:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+.details > summary {
+  @apply flex items-center gap-1 text-xs text-secondary py-0.5;
+}
+.details > summary:hover {
+  @apply text-default;
+}
+.details > summary svg,
+.chevron {
+  transform: rotate(-90deg);
+  color: var(--muted);
+}
+.details[open] > summary svg,
+[aria-expanded='true'] > .chevron {
+  transform: none;
+}
+.inset {
+  @apply mt-2 ml-1 pl-3 border-l border-default;
+}
+.hint {
+  @apply block mt-2;
+}
+select {
+  @apply text-secondary text-xs rounded-md px-1 py-1;
+  appearance: auto;
+}
+.history {
+  @apply py-3;
+}
+.section-title {
+  @apply text-secondary text-xs mb-2;
+}
+.record {
+  @apply w-full min-w-0 flex items-center gap-2 text-left py-3 border-t border-default;
+}
+.record-info {
+  @apply flex-1 min-w-0 flex flex-col gap-1;
+}
+.record-info small {
+  @apply truncate;
+}
+.record:hover,
+.candidate-title:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.task-heading {
+  @apply flex flex-col gap-2 py-3 border-b border-default overflow-auto shrink-0;
+  max-height: 52%;
+}
+.task-heading > .row {
+  flex-wrap: nowrap;
+}
+.timeline .wrap {
+  @apply pt-4 pb-5;
+}
+.tail {
+  @apply py-2 border-t border-default;
+}
+.actionbox,
+.gate,
+.comment,
+.confirm {
+  @apply border-t border-default pt-3 mt-2;
+}
+.confirm {
+  @apply flex flex-col gap-3;
+}
+.workspace {
+  @apply border border-default rounded-xl text-xs;
+}
+.workspace summary {
+  @apply flex items-center gap-1.5 px-3 py-2.5;
+}
+.workspace summary svg,
+.scope svg {
+  color: var(--muted);
+}
+.workspace summary span:first-of-type {
+  @apply shrink-0 max-w-[48%] font-medium;
+}
+.workspace summary span:nth-of-type(2),
+.decision > div:first-child > strong,
+.scope {
+  @apply text-secondary;
+}
+.workspace p {
+  @apply mx-3 mb-2 select-all;
+}
+.scope,
+.stats,
+.issue-stats {
+  @apply text-xs gap-3;
+}
+.stats,
+.issue-stats {
+  @apply text-secondary;
+}
+.stats b {
+  color: var(--fg);
+}
+.choices,
+.breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  @apply gap-x-5 gap-y-1.5;
+}
+.choice {
+  @apply border border-default rounded-lg p-2;
+}
+.choice small {
+  display: block;
+}
+.candidate {
+  @apply border-t border-default;
+}
+.candidate-main {
+  @apply flex items-center gap-3;
+}
+.candidate-title {
+  @apply text-left flex flex-1 items-center gap-2 py-3 min-w-0;
+}
+.candidate-info {
+  @apply flex-1 min-w-0 flex flex-col gap-1;
+}
+.candidate-info small {
+  @apply inline-flex gap-1.5 items-center;
+}
+.score {
+  @apply text-right flex flex-col font-semibold tabular-nums;
+}
+.dismissed .candidate-title {
+  opacity: 0.55;
+}
+.candidate-body {
+  @apply pb-4;
+}
+.check-row {
+  @apply flex items-start min-w-0 gap-2 text-xs;
+}
+.check-row + .check-row,
+.check-row details,
+.check-row .inset {
+  margin-top: 0.5rem;
+}
+.check-row > div {
+  min-width: 0;
+}
+.check-row .mark {
+  margin-top: 2px;
+}
+.report-code pre,
+.code pre {
+  @apply max-h-80 overflow-auto text-xs whitespace-pre-wrap;
+  tab-size: 2;
+}
+.code {
+  @apply relative rounded-xl overflow-hidden bg-surface-secondary font-mono;
+}
+.code-tools {
+  @apply absolute flex right-1 top-1;
+}
+.diff pre {
+  padding: 8px 0;
+}
+.diff:has([aria-pressed='true']) pre {
+  padding: 32px 10px 10px;
+}
+.diff .patch-line {
+  display: flex;
+  gap: 6px;
+  padding-inline: 8px;
+}
+.patch-line i {
+  font-style: normal;
+  color: var(--muted);
+  user-select: none;
+  white-space: pre;
+  font-size: 11px;
+  flex: none;
+}
+.patch-line i:before,
+.patch-line i:after {
+  width: 3ch;
+  text-align: right;
+  display: inline-block;
+}
+.patch-line i:before {
+  content: attr(data-before);
+}
+.patch-line i:after {
+  content: attr(data-after);
+}
+.patch-line i:not([data-before]):not([data-after]) {
+  display: none;
+}
+.patch-line.path,
+.patch-line.hunk:first-child {
+  padding-right: 65px;
+}
+.diff .patch-line.path {
+  font-weight: 500;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+}
+.diff .add {
+  color: color-mix(in srgb, var(--ok) 80%, var(--fg));
+  background: var(--good);
+}
+.diff .remove {
+  color: color-mix(in srgb, var(--danger) 80%, var(--fg));
+  background: var(--spot);
+}
+.hunk {
+  color: var(--muted);
+}
+.tree .tree {
+  @apply ml-3 pl-1 border-l border-default;
+}
+.step-head {
+  @apply w-full flex items-center text-left gap-2 py-2 rounded-lg text-xs;
+}
+.timing {
+  white-space: nowrap;
+}
+.step-head:hover,
+.step.focused > .step-head {
+  background: var(--soft);
+}
+.step-label {
+  @apply flex flex-1 min-w-0 items-center gap-2;
+}
+.step-label > .truncate:first-child {
+  @apply flex-1 font-medium;
+}
+.step-label small {
+  max-width: 44%;
+}
+.step-label.command,
+.step-label.message {
+  @apply font-mono;
+}
+.step-body {
+  @apply pl-4 pt-1 pb-3;
+}
+.step-body > * + * {
+  margin-top: 8px;
+}
+.turn-meta {
+  @apply text-xs;
+}
+.turn-meta small {
+  @apply block;
+}
+@media (max-height: 480px) {
+  .task-heading {
+    gap: 4px;
+    padding-block: 6px;
+  }
+  .task-heading h1 {
+    -webkit-line-clamp: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

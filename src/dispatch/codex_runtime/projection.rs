@@ -24,6 +24,14 @@ pub struct CodexRuntimeTurn {
     pub payload: Value,
     pub updated_at: String,
 }
+impl CodexRuntimeTurn {
+    pub fn terminal(&self) -> bool {
+        matches!(
+            self.status.trim().to_ascii_lowercase().as_str(),
+            "completed" | "failed" | "interrupted" | "cancelled" | "canceled"
+        )
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexRuntimeItem {
@@ -201,6 +209,14 @@ impl CodexRuntimeStore {
         self.conn.execute("UPDATE codex_outbox SET status='sent',turn_id=?2,attempts=attempts+1,updated_at=?3 WHERE id=?1",params![id,turn_id,Utc::now().to_rfc3339()])?;
         Ok(())
     }
+    pub(super) fn expire_control(&self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE codex_outbox SET status='expired',updated_at=?2
+            WHERE id=?1 AND status='pending' AND method IN ('turn/steer','turn/interrupt')",
+            params![id, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
     pub fn enqueue_control(
         &self,
         id: &str,
@@ -288,6 +304,31 @@ impl CodexRuntimeStore {
     pub fn resolve_server_request(&self, request_id: &str, response: &Value) -> Result<()> {
         self.conn.execute("UPDATE pending_requests SET status='resolved',response_json=?2,resolved_at=?3 WHERE id=?1", params![request_id,response.to_string(),Utc::now().to_rfc3339()])?;
         Ok(())
+    }
+    // Wire IDs are connection-local. After disconnection, an old answer
+    // must never be delivered to the new server, even if it reuses the ID.
+    pub(super) fn expire_requests(&self, epoch: &str, request: Option<&Value>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE pending_requests SET status='expired',resolved_at=?3
+            WHERE connection_epoch=?1 AND connection_epoch!='candidate_result'
+            AND (?2 IS NULL OR wire_id_json=?2) AND status IN ('pending','response_ready')",
+            params![
+                epoch,
+                request.map(Value::to_string),
+                Utc::now().to_rfc3339()
+            ],
+        )?;
+        Ok(())
+    }
+    pub(crate) fn request_status(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT status FROM pending_requests WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
     pub fn thread(&self, id: &str) -> Result<Option<CodexThread>> {
         self.conn

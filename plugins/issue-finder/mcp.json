@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "issue_finder_panel": {
+      "type": "stdio",
+      "command": "./bin/issue-finder",
+      "args": ["mcp", "--profile", "panel"]
+    }
+  }
+}

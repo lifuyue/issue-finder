@@ -111,6 +111,8 @@ pub enum McpProfile {
     Session,
     Control,
     Worker,
+    /// Serve the interactive Issue Finder MCP App over stdio.
+    Panel,
 }
 
 #[derive(Debug, Args)]

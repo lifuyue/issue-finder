@@ -519,44 +519,59 @@ impl DispatchRuntime {
     }
 
     pub fn steer_dispatch(&self, run_id: &str, message: &str) -> Result<()> {
-        let run = self.store.get_dispatch_run(run_id)?;
-        let thread_id = run.selected_thread_id.context("run has no Codex thread")?;
-        let runtime = super::codex_runtime::CodexRuntimeStore::open(&self.store.paths())?;
-        let turn = runtime
-            .latest_turn(&thread_id)?
-            .context("run has no active turn")?;
-        runtime.enqueue_control(
-            &format!(
-                "control:steer:{}:{}",
-                run.id,
-                chrono::Utc::now().timestamp_micros()
-            ),
-            &thread_id,
-            "turn/steer",
-            &json!({
-                "threadId": thread_id,
-                "expectedTurnId": turn.id,
-                "clientUserMessageId": format!("issue-finder:steer:{}", run.id),
-                "input":[{"type":"text","text":message}]
-            }),
-        )?;
-        Ok(())
+        self.queue_turn_control(run_id, None, Some(message))
+            .map(drop)
     }
 
     pub fn interrupt_dispatch(&self, run_id: &str) -> Result<()> {
+        self.queue_turn_control(run_id, None, None).map(drop)
+    }
+
+    /// Recheck the target at enqueue time. A panel click can outlive its
+    /// turn, even if the next attempt uses the very same thread.
+    pub(crate) fn queue_turn_control(
+        &self,
+        run_id: &str,
+        expected_turn: Option<&str>,
+        guidance: Option<&str>,
+    ) -> Result<String> {
         let run = self.store.get_dispatch_run(run_id)?;
+        anyhow::ensure!(
+            matches!(
+                run.status,
+                DispatchRunStatus::Running | DispatchRunStatus::NeedsUser
+            ),
+            "run is not active"
+        );
         let thread_id = run.selected_thread_id.context("run has no Codex thread")?;
         let runtime = super::codex_runtime::CodexRuntimeStore::open(&self.store.paths())?;
         let turn = runtime
             .latest_turn(&thread_id)?
             .context("run has no active turn")?;
-        runtime.enqueue_control(
-            &format!("control:interrupt:{}", run.id),
-            &thread_id,
-            "turn/interrupt",
-            &json!({"threadId":thread_id,"turnId":turn.id}),
-        )?;
-        Ok(())
+        anyhow::ensure!(
+            !turn.terminal()
+                && run.current_turn_id.as_ref() == Some(&turn.id)
+                && expected_turn.is_none_or(|id| id == turn.id),
+            "Codex turn changed or ended"
+        );
+        let (id, method, payload) = if let Some(message) = guidance {
+            let id = format!(
+                "control:steer:{}:{}",
+                run.id,
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+            );
+            let payload = json!({"threadId":thread_id,"expectedTurnId":turn.id,
+                "clientUserMessageId":format!("issue-finder:{id}"),"input":[{"type":"text","text":message}]});
+            (id, "turn/steer", payload)
+        } else {
+            (
+                format!("control:interrupt:{}:{}", run.id, turn.id),
+                "turn/interrupt",
+                json!({"threadId":thread_id,"turnId":turn.id}),
+            )
+        };
+        runtime.enqueue_control(&id, &thread_id, method, &payload)?;
+        Ok(id)
     }
 
     pub fn draft_github_tracking_comment(

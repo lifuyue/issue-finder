@@ -1,0 +1,329 @@
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+@media (min-width: 720px) {
+  .desk.has-plot {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+  .desk.has-plot .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.worker-message {
+  max-height: 9em;
+}
+.verdicts > .row {
+  justify-content: space-between;
+  gap: 8px;
+}
+.check-detail {
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 12px;
+  padding: 9px 11px;
+  margin-top: 10px;
+}
+.check-detail p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.outputs {
+  border-top: 1px solid var(--line);
+}
+.outputs:empty {
+  display: none;
+}
+.expand-row,
+.abstract {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 8px;
+  width: 100%;
+  border-radius: 6px;
+}
+.expand-row {
+  padding: 9px 3px;
+  color: var(--fg);
+}
+.expand-row:hover,
+.abstract:hover {
+  background: var(--hover);
+  text-decoration: none;
+}
+.expand-row > svg {
+  color: var(--muted);
+}
+.expand-row > .ml-auto {
+  flex: none;
+}
+.expand-row::-webkit-details-marker {
+  display: none;
+}
+.expand-row .chevron {
+  transform: rotate(0);
+}
+.expand-row[aria-expanded='true'] .chevron,
+.validation[open] .chevron {
+  transform: rotate(90deg);
+}
+.changes > .stack,
+.validation > .checks {
+  padding: 4px 3px 10px;
+  gap: 6px;
+}
+.changes + .validation,
+.validation + .validation {
+  border-top: 1px solid var(--line);
+}
+.validation .checks {
+  font-size: 12px;
+}
+.abstract {
+  align-items: flex-start;
+  line-height: 1.6;
+}
+.abstract > .chevron {
+  margin-top: 5px;
+  color: var(--muted);
+}
+.abstract[aria-expanded='false'] .prose {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.result-tools {
+  gap: 2px;
+  color: var(--muted);
+  margin-left: -5px;
+}
+.plot {
+  --key: 54px;
+  position: relative;
+  isolation: isolate;
+}
+.track,
+.axis {
+  display: grid;
+  grid-template-columns: var(--key) minmax(0, 1fr);
+  align-items: center;
+  padding-inline: 5px;
+  gap: 0;
+  width: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+.axis {
+  margin-bottom: 4px;
+}
+.axis > svg {
+  margin-left: 1px;
+}
+.ruler {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.track {
+  min-height: 28px;
+  cursor: crosshair;
+}
+.track-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 13px;
+  font-size: 12px;
+}
+.stripe {
+  position: relative;
+  display: block;
+}
+.stripe:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: 1px;
+  background: var(--line);
+}
+.stripe:after {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+  z-index: -1;
+  background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 50% / 25% 100%;
+  border-right: 1px solid var(--line);
+  opacity: 0.75;
+}
+.interval {
+  position: absolute;
+  min-width: 4px;
+  max-width: 100%;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  background: var(--muted);
+}
+.turn .interval {
+  background: color-mix(in srgb, var(--accent) 64%, var(--bg));
+  height: 12px !important;
+  border-radius: 4px;
+}
+.command .interval,
+.files .interval {
+  background: var(--ok);
+}
+.request .interval {
+  background: var(--warn);
+}
+.track .interval.incomplete {
+  background: var(--strong);
+}
+.track .interval.bad {
+  background: var(--danger);
+}
+.track .interval.wait {
+  background: var(--warn);
+}
+.track .interval.now {
+  background: var(--accent);
+}
+.track .interval.pinpoint {
+  outline: 1.5px solid var(--fg);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.track i {
+  position: absolute;
+  top: -7px;
+  bottom: -7px;
+  width: 1px;
+  background: var(--muted);
+  opacity: 0.48;
+}
+.track:hover,
+.track[aria-pressed='true'] {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--muted) 7%, transparent);
+}
+.track[aria-pressed='true'] .track-key {
+  color: var(--accent);
+  font-weight: 600;
+}
+.hover-hint {
+  pointer-events: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: 100%;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  background: var(--fg);
+  color: var(--bg);
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+.plot:not(:hover) .hover-hint {
+  display: none;
+}
+.picked {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  gap: 6px;
+}
+.picked .turn-meta small {
+  overflow-wrap: anywhere;
+}
+.meter {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 72px;
+}
+.meter [role='meter'] {
+  position: relative;
+  flex: 1;
+  height: 5px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--color-surface-tertiary);
+}
+.meter i {
+  height: 100%;
+  background: var(--accent);
+  display: block;
+  border-radius: 6px;
+}
+.meter.risk i {
+  background: var(--warn);
+}
+.meter .num {
+  font-size: 11.5px;
+  text-align: right;
+  flex: none;
+  min-width: 23px;
+}
+.breakdown {
+  display: grid;
+  gap: 5px 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+}
+.breakdown > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(66px, auto) 1fr;
+  gap: 7px;
+}
+
+.comparison .table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.comparison table {
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.comparison th {
+  font-weight: 500;
+}
+.comparison th,
+.comparison td {
+  padding: 6px 9px;
+  vertical-align: middle;
+}
+.comparison td {
+  min-width: 100px;
+}
+.comparison tr th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 82px;
+  color: var(--muted);
+  background: var(--bg);
+}
+.comparison tbody tr {
+  border-top: 1px solid var(--line);
+}
+.comparison thead {
+  background: var(--soft);
+}
+.comparison tbody tr:first-child td {
+  font-weight: 600;
+  font-size: 14px;
+}
+.comparison .row {
+  justify-content: end;
+  gap: 1px;
+}

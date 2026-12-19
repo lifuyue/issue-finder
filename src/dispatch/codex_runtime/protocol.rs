@@ -19,6 +19,8 @@ pub struct CodexRuntimeManager {
     client: AppServerClient,
     store: CodexRuntimeStore,
     connection_epoch: String,
+    worker: Option<WorkerMcpConfig>,
+    worker_thread: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -35,6 +37,8 @@ impl CodexRuntimeManager {
     pub async fn connect(store: CodexRuntimeStore) -> Result<Self> {
         Ok(Self {
             client: AppServerClient::connect().await?,
+            worker: None,
+            worker_thread: None,
             store,
             connection_epoch: connection_epoch(),
         })
@@ -45,9 +49,15 @@ impl CodexRuntimeManager {
     ) -> Result<Self> {
         Ok(Self {
             client: AppServerClient::connect_worker(config).await?,
+            worker: Some(config.clone()),
+            worker_thread: None,
             store,
             connection_epoch: connection_epoch(),
         })
+    }
+
+    pub(in crate::dispatch) fn bind_worker_thread(&mut self, thread_id: &str) {
+        self.worker_thread = Some(thread_id.to_string());
     }
 
     pub async fn discover_runtime(&self, required_mcp_server: &str) -> Result<RuntimeDiscovery> {
@@ -75,13 +85,48 @@ impl CodexRuntimeManager {
     }
 
     pub fn pending_requests(&self) -> Result<Vec<PendingRequest>> {
-        self.store.pending_server_requests()
+        Ok(self
+            .store
+            .pending_server_requests()?
+            .into_iter()
+            .filter(|r| self.owns_request(r))
+            .collect())
+    }
+
+    fn owns_request(&self, r: &PendingRequest) -> bool {
+        if r.connection_epoch == "candidate_result" {
+            self.worker
+                .as_ref()
+                .is_some_and(|w| r.payload["runId"] == w.run_id)
+        } else {
+            r.connection_epoch == self.connection_epoch
+        }
+    }
+
+    // CandidateResult::NeedsUser is durable and can outlast its native
+    // turn. The supervisor passes these answers into the next attempt.
+    pub(in crate::dispatch) fn ready_answers(&self, turn_id: &str) -> Result<Vec<PendingRequest>> {
+        Ok(self
+            .store
+            .ready_responses()?
+            .into_iter()
+            .filter(|r| {
+                r.connection_epoch == "candidate_result"
+                    && self.owns_request(r)
+                    && r.turn_id.as_deref() == Some(turn_id)
+            })
+            .collect())
     }
 
     pub async fn deliver_ready_responses(&self) -> Result<usize> {
         let requests = self.store.ready_responses()?;
         let mut delivered = 0;
         for request in requests {
+            // The SQLite outbox is shared by all supervisors. Wire request IDs
+            // are scoped to a single App Server connection.
+            if !self.owns_request(&request) {
+                continue;
+            }
             let response = request
                 .response
                 .clone()
@@ -95,7 +140,15 @@ impl CodexRuntimeManager {
                     .turn_id
                     .as_deref()
                     .context("candidate user request has no turn")?;
-                self.client
+                if !self
+                    .store
+                    .latest_turn(thread_id)?
+                    .is_some_and(|t| t.id == turn_id && !t.terminal())
+                {
+                    continue;
+                }
+                let result = self
+                    .client
                     .request(
                         "turn/steer",
                         json!({
@@ -105,7 +158,20 @@ impl CodexRuntimeManager {
                             "input":[{"type":"text","text":format!("User response: {}",response)}]
                         }),
                     )
-                    .await?;
+                    .await;
+                if let Err(error) = result {
+                    // The turn can finish between the status read and steer.
+                    // Reconcile once, then let the supervisor start a new turn.
+                    self.reconcile(thread_id).await?;
+                    if self
+                        .store
+                        .latest_turn(thread_id)?
+                        .is_some_and(|t| t.id == turn_id && t.terminal())
+                    {
+                        continue;
+                    }
+                    return Err(error);
+                }
             } else {
                 self.client
                     .respond(request.wire_id.clone(), Ok(response.clone()))
@@ -121,18 +187,58 @@ impl CodexRuntimeManager {
         let entries = self.store.pending_control_entries(thread_id)?;
         let mut delivered = 0;
         for entry in entries {
-            self.client.request(&entry.method, entry.payload).await?;
-            self.store.mark_sent(&entry.id, entry.turn_id.as_deref())?;
+            let target = entry
+                .payload
+                .get("expectedTurnId")
+                .or_else(|| entry.payload.get("turnId"))
+                .and_then(Value::as_str);
+            if let Some(worker) = &self.worker {
+                let belongs = entry.id == format!("control:interrupt:{}", worker.run_id)
+                    || entry
+                        .id
+                        .starts_with(&format!("control:interrupt:{}:", worker.run_id))
+                    || entry
+                        .id
+                        .starts_with(&format!("control:steer:{}:", worker.run_id));
+                if !belongs {
+                    continue;
+                }
+                if !self
+                    .store
+                    .latest_turn(thread_id)?
+                    .is_some_and(|t| Some(t.id.as_str()) == target && !t.terminal())
+                {
+                    self.store.expire_control(&entry.id)?;
+                    continue;
+                }
+            }
+            self.client
+                .request(&entry.method, entry.payload.clone())
+                .await?;
+            self.store
+                .mark_sent(&entry.id, target.or(entry.turn_id.as_deref()))?;
             delivered += 1;
         }
         Ok(delivered)
     }
     pub async fn reconnect(&mut self, thread_ids: &[String]) -> Result<()> {
-        self.client = AppServerClient::connect().await?;
+        self.store.expire_requests(&self.connection_epoch, None)?;
+        let next = match &self.worker {
+            Some(worker) => AppServerClient::connect_worker(worker).await?,
+            None => AppServerClient::connect().await?,
+        };
+        // A replaced stdio process may still hold the thread's writer lock.
+        // Close our own transport before resuming, never take over a writer.
+        std::mem::replace(&mut self.client, next).shutdown().await;
         self.connection_epoch = connection_epoch();
         for thread_id in thread_ids {
             self.resume(thread_id).await?;
             self.reconcile(thread_id).await?;
+            self.store.project_notification(
+                "runtime/reconnected",
+                &json!({"threadId":thread_id}),
+                "lossless",
+            )?;
         }
         Ok(())
     }
@@ -334,18 +440,33 @@ impl CodexRuntimeManager {
     }
     pub async fn pump_once(&mut self) -> Result<bool> {
         let Some(event) = self.client.next_event().await else {
+            if let Some(thread_id) = &self.worker_thread {
+                self.store.project_notification(
+                    "runtime/disconnected",
+                    &json!({"threadId": thread_id}),
+                    "lossless",
+                )?;
+            }
             return Ok(false);
         };
         match event {
-            AppServerEvent::Notification { method, params } => self.store.project_notification(
-                &method,
-                &params,
-                if lossless(&method) {
-                    "lossless"
-                } else {
-                    "best_effort"
-                },
-            )?,
+            AppServerEvent::Notification { method, params } => {
+                if method == "serverRequest/resolved" {
+                    if let Some(id) = params.get("requestId") {
+                        self.store
+                            .expire_requests(&self.connection_epoch, Some(id))?;
+                    }
+                }
+                self.store.project_notification(
+                    &method,
+                    &params,
+                    if super::client::lossless_notification(&method) {
+                        "lossless"
+                    } else {
+                        "best_effort"
+                    },
+                )?;
+            }
             AppServerEvent::ServerRequest(request) => {
                 let scoped_id = format!("{}:{}", self.connection_epoch, request.id);
                 self.store.record_server_request(
@@ -358,12 +479,12 @@ impl CodexRuntimeManager {
             }
             AppServerEvent::Lagged { skipped } => self.store.project_notification(
                 "runtime/lagged",
-                &json!({"skipped":skipped}),
+                &json!({"skipped":skipped, "threadId":self.worker_thread}),
                 "lossless",
             )?,
             AppServerEvent::Disconnected { message } => self.store.project_notification(
                 "runtime/disconnected",
-                &json!({"message":message}),
+                &json!({"message":message, "threadId":self.worker_thread}),
                 "lossless",
             )?,
         };
@@ -377,7 +498,23 @@ impl CodexRuntimeManager {
         self.client.respond(id, result).await
     }
     pub async fn decide_approval(&self, id: Value, decision: &str) -> Result<()> {
-        let response = json!({"decision": decision});
+        let pending = self
+            .pending_requests()?
+            .into_iter()
+            .find(|r| r.wire_id == id && r.connection_epoch == self.connection_epoch);
+        let response =
+            if let Some(r) = pending.filter(|r| r.method == "item/permissions/requestApproval") {
+                let permissions = match decision {
+                    "decline" => json!({}),
+                    "accept" if r.payload["permissions"].is_object() => {
+                        r.payload["permissions"].clone()
+                    }
+                    _ => anyhow::bail!("permissions require a single-turn accept or decline"),
+                };
+                json!({"permissions":permissions,"scope":"turn"})
+            } else {
+                json!({"decision": decision})
+            };
         self.client
             .respond(id.clone(), Ok(response.clone()))
             .await?;
@@ -425,15 +562,5 @@ fn connection_epoch() -> String {
         "{}-{}",
         std::process::id(),
         chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    )
-}
-fn lossless(method: &str) -> bool {
-    matches!(
-        method,
-        "turn/completed"
-            | "item/completed"
-            | "item/agentMessage/delta"
-            | "item/reasoning/textDelta"
-            | "item/reasoning/summaryTextDelta"
     )
 }

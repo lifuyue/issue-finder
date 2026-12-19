@@ -209,6 +209,7 @@ struct RepoResponse {
 struct IssueResponse {
     id: u64,
     number: u64,
+    state: Option<String>,
     title: String,
     body: Option<String>,
     html_url: String,
@@ -1551,6 +1552,11 @@ impl GitHubClient {
         let response = require_success(response).await?;
         let issue = response.json::<IssueResponse>().await?;
 
+        // A direct fetch can race a maintainer closing the issue after it
+        // appeared in a search or passed the initial session assessment.
+        if filter_selection && issue.state.as_deref().is_some_and(|state| state != "open") {
+            anyhow::bail!("The issue is no longer open. Reassess before preparing a workspace.");
+        }
         if issue.pull_request.is_some() {
             anyhow::bail!(
                 "{} is a pull request, not an issue",

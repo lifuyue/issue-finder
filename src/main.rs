@@ -550,6 +550,12 @@ async fn main() -> Result<()> {
                     IssueFinderToolRuntime::session(paths.clone(), config),
                     ToolProfile::Session,
                 ),
+                McpProfile::Panel => {
+                    if let Some(error) = config_load_error {
+                        anyhow::bail!(error);
+                    }
+                    return issue_finder::ui::serve(paths, config).await;
+                }
                 McpProfile::Control => (
                     IssueFinderToolRuntime::new(paths.clone(), config),
                     ToolProfile::Control,

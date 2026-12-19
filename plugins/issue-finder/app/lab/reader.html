@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self' about:; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Issue Finder · 离线回放</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#f5f5f5, #161616);
+        --edge: light-dark(#ddd, #363636);
+        --selected: light-dark(#fff, #393939);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 16px 0;
+        background: var(--bg);
+        font: 13px system-ui;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        justify-content: center;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        cursor: pointer;
+        padding: 5px 9px;
+      }
+      button:hover,
+      button[aria-pressed='true'],
+      select {
+        background: var(--selected);
+        border-color: var(--edge);
+      }
+      small {
+        font-size: 12px;
+        color: light-dark(#656565, #aaa);
+      }
+      iframe {
+        border: 0;
+        box-shadow:
+          0 0 0 1px var(--edge),
+          0 4px 22px #00000006;
+        border-radius: 12px;
+        width: min(400px, 100%);
+        flex: 1;
+        min-height: 0;
+        max-height: 900px;
+      }
+      @media (max-width: 440px) {
+        body {
+          padding: 6px 0 0;
+          gap: 6px;
+        }
+        iframe {
+          border-radius: 0;
+        }
+        button,
+        select {
+          padding: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="回放设置">
+      <select aria-label="示例记录"></select>
+      <select id="moments" aria-label="跳到关键时刻"></select>
+      <button data-width="320">320</button>
+      <button data-width="400" aria-pressed="true">400</button>
+      <button data-width="full">铺满</button>
+      <button id="color">深色</button>
+    </nav>
+    <small id="context"></small>
+    <iframe title="Issue Finder" sandbox="allow-scripts"></iframe>
+    <script id="recordings" type="application/json">
+      __PAYLOAD__
+    </script>
+    <script>
+      const { html, recordings } = JSON.parse(document.getElementById('recordings').textContent)
+      const ui = document.querySelector('iframe'),
+        menu = document.querySelector('select'),
+        color = document.querySelector('#color')
+      const context = document.querySelector('#context')
+      const moments = document.querySelector('#moments')
+      const widths = [...document.querySelectorAll('[data-width]')]
+      let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+        width = '400'
+      const send = (data) => ui.contentWindow.postMessage({ jsonrpc: '2.0', ...data }, '*')
+      const dimensions = () => ({ height: ui.clientHeight, width: ui.clientWidth })
+      function refresh() {
+        document.documentElement.style.colorScheme = theme
+        color.textContent = theme === 'dark' ? '浅色' : '深色'
+        ui.style.width = width === 'full' ? '100%' : 'min(' + width + 'px,100%)'
+        widths.forEach((b) => b.setAttribute('aria-pressed', String(width === b.dataset.width)))
+        send({
+          method: 'ui/notifications/host-context-changed',
+          params: {
+            theme,
+            displayMode: width === 'full' ? 'fullscreen' : 'inline',
+            containerDimensions: dimensions(),
+          },
+        })
+      }
+      widths.forEach(
+        (b) =>
+          (b.onclick = () => {
+            width = b.dataset.width
+            refresh()
+          }),
+      )
+      color.onclick = () => {
+        theme = theme === 'dark' ? 'light' : 'dark'
+        refresh()
+      }
+      recordings.forEach((r, i) => menu.add(new Option(r.name, String(i))))
+      menu.hidden = recordings.length === 1
+      function choose(index) {
+        menu.value = String(index)
+        const nodes = recordings[index].snapshot.nodes
+        moments.replaceChildren(new Option('跳到…', ''))
+        const mark = (title, kind, match = () => true) => {
+          const node = nodes.find((n) => n.kind === kind && match(n.data))
+          if (node) moments.add(new Option(title, node.id))
+        }
+        mark('审核任务包', 'approval', (d) => d.type === 'issue_review')
+        mark('批准执行', 'approval', (d) => d.type === 'dispatch')
+        mark('请求授权', 'request', (d) => d.kind === 'workerTool' || d.kind === 'permissions')
+        mark('等待答复', 'request', (d) => d.kind === 'questions' || d.kind === 'answer')
+        mark('运行命令', 'command')
+        mark('修改文件', 'files')
+        context.textContent =
+          '离线只读 · ' + recordings[index].name + ' · ' + recordings[index].frames.length + ' 帧'
+      }
+      menu.onchange = () => {
+        choose(menu.selectedIndex)
+        ui.srcdoc = html
+      }
+      const result = (panel) => ({
+        content: [],
+        _meta: {
+          panel: { panelKey: 'offline', capabilities: { decisions: false, readOnly: true }, ...panel },
+        },
+      })
+      const state = (r) => ({ workflowId: r.snapshot.meta.id, snapshot: r.snapshot, cursor: r.frames.length })
+      function openRecord(nodeId) {
+        const initial = nodeId ? { view: 'replay', nodeId } : {}
+        send({
+          method: 'ui/notifications/tool-result',
+          params: result({ ...state(recordings[menu.selectedIndex]), initial }),
+        })
+      }
+      moments.onchange = () => {
+        if (moments.value) openRecord(moments.value)
+        moments.value = ''
+      }
+      window.addEventListener('message', (e) => {
+        if (e.source !== ui.contentWindow || !e.data?.method) return
+        const { method, id, params } = e.data
+        if (method === 'ui/initialize')
+          return send({
+            id,
+            result: {
+              protocolVersion: params.protocolVersion,
+              hostInfo: { name: 'offline', version: '1' },
+              hostCapabilities: { serverTools: {} },
+              hostContext: {
+                theme,
+                displayMode: width === 'full' ? 'fullscreen' : 'inline',
+                availableDisplayModes: ['inline', 'fullscreen'],
+                containerDimensions: dimensions(),
+              },
+            },
+          })
+        if (method === 'ui/notifications/initialized') {
+          openRecord()
+        } else if (method === 'ui/request-display-mode') {
+          width = params.mode === 'fullscreen' ? 'full' : '400'
+          refresh()
+          send({ id, result: { mode: params.mode } })
+        } else if (method === 'tools/call' && params.name === 'issue_panel_sync') {
+          const a = params.arguments
+          if (a.history)
+            return send({ id, result: result({ history: recordings.map((r) => r.snapshot.meta) }) })
+          const index = recordings.findIndex((r) => r.snapshot.meta.id === a.workflowId)
+          if (index >= 0) {
+            if (a.after === undefined) choose(index)
+            const r = recordings[index]
+            const page =
+              a.after === undefined
+                ? state(r)
+                : {
+                    workflowId: a.workflowId,
+                    end: r.frames.length,
+                    frames: r.frames.slice(a.after, Math.min(a.after + 64, r.frames.length)),
+                  }
+            return send({ id, result: result(page) })
+          }
+        }
+        if (id !== undefined)
+          send({ id, error: { code: -32601, message: '离线只读。请从历史记录返回，或在本地沙盒中操作。' } })
+      })
+      new ResizeObserver(refresh).observe(ui)
+      choose(0)
+      refresh()
+      ui.srcdoc = html
+    </script>
+  </body>
+</html>
