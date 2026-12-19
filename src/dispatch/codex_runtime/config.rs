@@ -69,9 +69,14 @@ pub fn discover_codex_binary() -> Result<String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let bundled = "/Applications/ChatGPT.app/Contents/Resources/codex";
-        if validate_codex_binary(bundled).is_ok() {
-            return Ok(bundled.to_string());
+        for bundled in [
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            "/Applications/ChatGPT.app/Contents/Resources/codex",
+            "/Applications/Codex.app/Contents/Resources/codex",
+        ] {
+            if validate_codex_binary(bundled).is_ok() {
+                return Ok(bundled.to_string());
+            }
         }
     }
     anyhow::bail!("no usable Codex binary found; set ISSUE_FINDER_CODEX_BIN")

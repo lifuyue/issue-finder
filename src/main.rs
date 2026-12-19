@@ -471,6 +471,7 @@ async fn main() -> Result<()> {
         Command::Mcp(args) => {
             let config = Config::load_or_default(&paths)?;
             let (runtime, profile) = match args.profile {
+                McpProfile::Panel => return issue_finder::ui::serve(paths, config).await,
                 McpProfile::Control => (
                     IssueFinderToolRuntime::new(paths.clone(), config),
                     ToolProfile::Control,

@@ -415,8 +415,10 @@ impl DispatchStore {
     }
 
     pub fn set_dispatch_run_supervisor_pid(&self, run_id: &str, pid: u32) -> Result<DispatchRun> {
+        // The spawning parent only knows a provisional PID. Once a child
+        // wins the execution claim, a second window must not replace it.
         self.conn.execute(
-            "UPDATE dispatch_runs SET supervisor_pid=?2 WHERE id=?1",
+            "UPDATE dispatch_runs SET supervisor_pid=?2 WHERE id=?1 AND status='approved'",
             params![run_id, pid],
         )?;
         self.get_dispatch_run(run_id)
@@ -506,10 +508,16 @@ impl DispatchStore {
     }
 
     pub fn claim_dispatch_run_for_execution(&self, run_id: &str) -> Result<DispatchRun> {
+        self.claim_execution(run_id, None)
+    }
+
+    pub(super) fn claim_execution(&self, run_id: &str, pid: Option<u32>) -> Result<DispatchRun> {
         let started_at = now();
         let changed = self.conn.execute(
-            "UPDATE dispatch_runs SET status='starting', started_at=COALESCE(started_at,?2), failure_reason=NULL WHERE id=?1 AND status='approved' AND approval_state='approved'",
-            params![run_id, started_at],
+            "UPDATE dispatch_runs SET status='starting', started_at=COALESCE(started_at,?2),
+                supervisor_pid=COALESCE(?3,supervisor_pid), failure_reason=NULL
+             WHERE id=?1 AND status='approved' AND approval_state='approved'",
+            params![run_id, started_at, pid],
         )?;
         if changed != 1 {
             let run = self.get_dispatch_run(run_id)?;

@@ -63,6 +63,8 @@ pub struct SuperviseArgs {
 pub enum McpProfile {
     Control,
     Worker,
+    /// Serve the interactive Issue Finder MCP App over stdio.
+    Panel,
 }
 
 #[derive(Debug, Args)]

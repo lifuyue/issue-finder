@@ -8,6 +8,13 @@ use serde_json::{Map, Value};
 
 use crate::github::GitHubIssue;
 
+type Listener = Box<dyn Fn(&Value) + Send + Sync>;
+tokio::task_local! {
+    // Bind progress to the calling operation, even if two preparations
+    // target the same repository. Other CLI calls have no listener.
+    pub(crate) static PREPARE_PROGRESS: Listener;
+}
+
 #[derive(Debug, Clone)]
 pub struct PrepareEventLog {
     path: PathBuf,
@@ -49,7 +56,9 @@ impl PrepareEventLog {
             .create(true)
             .append(true)
             .open(&self.path)?;
-        writeln!(file, "{}", serde_json::to_string(&event)?)?;
+        let event = Value::Object(event);
+        writeln!(file, "{event}")?;
+        let _ = PREPARE_PROGRESS.try_with(|notify| notify(&event));
         Ok(())
     }
 

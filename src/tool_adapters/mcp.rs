@@ -77,10 +77,12 @@ fn transport_name(semantic: &str) -> String {
 }
 
 fn semantic_name(transport: &str) -> String {
-    transport
-        .strip_prefix("issue_finder_")
-        .map(|name| format!("issue-finder.{name}"))
-        .unwrap_or_else(|| transport.to_string())
+    // tools/list uses short names. Also accept legacy namespaced callers.
+    if transport.starts_with("issue-finder.") {
+        return transport.to_owned();
+    }
+    let short = transport.strip_prefix("issue_finder_").unwrap_or(transport);
+    format!("issue-finder.{short}")
 }
 
 async fn write_message(output: &mut tokio::io::Stdout, value: &Value) -> Result<()> {

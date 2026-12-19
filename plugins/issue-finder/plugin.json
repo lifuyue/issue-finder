@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "issue-finder",
+  "version": "0.1.0",
+  "description": "在 Codex 中筛选 GitHub Issue，审核任务包，跟踪本地工作区和受管执行。",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Issue Finder",
+        "shortDescription": "发现开源任务，审核变更并回放执行过程",
+        "category": "Developer Tools",
+        "defaultPrompt": [
+          "打开 Issue Finder，帮我挑选可参与的 Issue",
+          "在 Issue Finder 查看最近的受管任务",
+          "打开 Issue Finder 评估一个 GitHub Issue"
+        ],
+        "logo": "./assets/logo.svg"
+      }
+    }
+  }
+}

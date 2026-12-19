@@ -116,6 +116,8 @@ impl AppServerClient {
                 "mcp_servers.issue_finder.args={}",
                 serde_json::to_string(&arguments)?
             ),
+            "-c".to_string(),
+            r#"mcp_servers.issue_finder.env_vars=["ISSUE_FINDER_HOME"]"#.to_string(),
         ];
         Self::connect_stdio(&overrides).await
     }
@@ -212,6 +214,7 @@ impl AppServerClient {
             .args(&config_args)
             .args(extra_config_args)
             .args(["app-server", "--stdio"])
+            .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -265,12 +268,20 @@ impl AppServerClient {
 
     pub async fn shutdown(self) {
         let (reply, rx) = oneshot::channel();
-        let _ = self
-            .command_tx
-            .send(ClientCommand::Shutdown { reply })
-            .await;
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), rx).await;
+        drop(self.event_rx);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            if self
+                .command_tx
+                .send(ClientCommand::Shutdown { reply })
+                .await
+                .is_ok()
+            {
+                let _ = rx.await;
+            }
+        })
+        .await;
         self.worker.abort();
+        let _ = self.worker.await;
     }
 }
 
@@ -335,7 +346,12 @@ async fn route_message(
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return true;
     };
-    if let Some(id) = value.get("id").and_then(Value::as_u64) {
+    // A server request may reuse a numeric ID from the opposite direction.
+    if let Some(id) = value
+        .get("id")
+        .and_then(Value::as_u64)
+        .filter(|_| value.get("method").is_none())
+    {
         if let Some(reply) = pending.remove(&id) {
             let result = value
                 .get("error")
@@ -387,10 +403,17 @@ async fn route_message(
     }
 }
 
-fn lossless_notification(method: &str) -> bool {
+pub(super) fn lossless_notification(method: &str) -> bool {
     matches!(
         method,
-        "turn/completed"
+        "turn/started"
+            | "turn/completed"
+            | "turn/plan/updated"
+            | "turn/diff/updated"
+            | "thread/tokenUsage/updated"
+            | "serverRequest/resolved"
+            | "error"
+            | "item/started"
             | "item/completed"
             | "item/agentMessage/delta"
             | "item/plan/delta"
@@ -425,7 +448,40 @@ async fn spawn_stdio_worker(
         let mut pending = HashMap::new();
         let mut skipped = 0_usize;
         loop {
-            tokio::select! { command = command_rx.recv() => { let Some(command)=command else {break}; match command { ClientCommand::Request{method,params,reply} => { let id=next_id; next_id+=1; pending.insert(id,reply); if stdin.write_all(format!("{}\n",json!({"id":id,"method":method,"params":params})).as_bytes()).await.is_err(){break;} }, ClientCommand::Respond{id,result,reply} => { let value=match result{Ok(v)=>json!({"id":id,"result":v}),Err(e)=>json!({"id":id,"error":e})}; let result=stdin.write_all(format!("{value}\n").as_bytes()).await.context("server response write failed"); let _=reply.send(result); }, ClientCommand::Shutdown{reply}=>{let _=child.kill().await;let _=reply.send(());break;} } }, line=lines.next_line()=>{match line {Ok(Some(line))=>{if !route_message(&event_tx,&mut pending,&mut skipped,&line).await{break;}},_=>break}} }
+            tokio::select! {
+                command = command_rx.recv() => {
+                    match command {
+                        Some(ClientCommand::Request{method,params,reply}) => {
+                            let id=next_id;
+                            next_id+=1;
+                            pending.insert(id,reply);
+                            let message=json!({"id":id,"method":method,"params":params});
+                            if stdin.write_all(format!("{message}\n").as_bytes()).await.is_err(){ break; }
+                        }
+                        Some(ClientCommand::Respond{id,result,reply}) => {
+                            let value=match result {
+                                Ok(v)=>json!({"id":id,"result":v}),
+                                Err(e)=>json!({"id":id,"error":e}),
+                            };
+                            let result=stdin.write_all(format!("{value}\n").as_bytes()).await.context("server response write failed");
+                            let _=reply.send(result);
+                        }
+                        Some(ClientCommand::Shutdown{reply})=>{
+                            drop(stdin);
+                            if tokio::time::timeout(std::time::Duration::from_secs(3),child.wait()).await.is_err(){
+                                let _=child.kill().await;
+                            }
+                            let _=reply.send(());
+                            break;
+                        }
+                        None=>break,
+                    }
+                }
+                line=lines.next_line()=>{
+                    let Ok(Some(line))=line else {break};
+                    if !route_message(&event_tx,&mut pending,&mut skipped,&line).await {break;}
+                }
+            }
         }
     });
     Ok(AppServerClient {
@@ -434,4 +490,50 @@ async fn spawn_stdio_worker(
         worker,
         mode: AppServerTransportMode::Stdio,
     })
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_full_queue_preserves_lifecycle_and_does_not_swallow_a_server_question() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let (ask, reply) = oneshot::channel();
+        let mut pending = HashMap::from([(7, ask)]);
+        let mut skipped = 0;
+        let chunk = r#"{"method":"item/commandExecution/outputDelta","params":{"delta":"a"}}"#;
+        for _ in 0..3 {
+            assert!(route_message(&tx, &mut pending, &mut skipped, chunk).await);
+        }
+        let delivery = async {
+            for msg in [
+                r#"{"id":7,"method":"item/tool/requestUserInput","params":{}}"#,
+                r#"{"id":7,"result":{"ok":true}}"#,
+                r#"{"method":"turn/completed","params":{}}"#,
+            ] {
+                assert!(route_message(&tx, &mut pending, &mut skipped, msg).await);
+            }
+        };
+        let drain = async {
+            assert!(matches!(
+                rx.recv().await,
+                Some(AppServerEvent::Notification { .. })
+            ));
+            assert!(matches!(
+                rx.recv().await,
+                Some(AppServerEvent::Lagged { skipped: 2 })
+            ));
+            assert!(matches!(rx.recv().await,Some(AppServerEvent::ServerRequest(r)) if r.id==7));
+            assert!(
+                matches!(rx.recv().await,Some(AppServerEvent::Notification{method,..}) if method=="turn/completed")
+            );
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::join!(delivery, drain);
+        })
+        .await
+        .unwrap();
+        assert_eq!(reply.await.unwrap().unwrap(), json!({"ok":true}));
+    }
 }

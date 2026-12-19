@@ -114,6 +114,10 @@ impl IssueFinderPaths {
         self.dispatch_dir().join("dispatch.sqlite3")
     }
 
+    pub fn panel_db_path(&self) -> PathBuf {
+        self.home.join("panel").join("timeline.sqlite3")
+    }
+
     pub fn dispatch_artifacts_dir(&self) -> PathBuf {
         self.dispatch_dir().join("artifacts")
     }

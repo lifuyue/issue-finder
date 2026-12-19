@@ -1,0 +1,12 @@
+{
+  "name": "issue-finder-local",
+  "interface": { "displayName": "Issue Finder Local" },
+  "plugins": [
+    {
+      "name": "issue-finder",
+      "source": { "source": "local", "path": "./plugins/issue-finder" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}
