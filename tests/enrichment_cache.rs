@@ -447,7 +447,11 @@ where
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Option<String> {
-    stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    // On macOS, accepted sockets can inherit the listener's nonblocking mode.
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
     let mut request = Vec::new();
     let mut buffer = [0u8; 1024];
     loop {

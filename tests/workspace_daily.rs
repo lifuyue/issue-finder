@@ -670,6 +670,10 @@ fn start_llm_server() -> (String, thread::JoinHandle<()>) {
         while served < 2 && started.elapsed() < Duration::from_secs(5) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
                     let mut buffer = [0u8; 4096];
                     let _ = stream.read(&mut buffer).unwrap_or(0);
                     let body = r#"{"choices":[{"message":{"content":"Mock LLM summary"}}]}"#;

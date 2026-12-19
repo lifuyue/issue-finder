@@ -11,6 +11,10 @@ use issue_finder::decision::contract::*;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
+// The first request starts Python within its deadline. Allow cold startup on CI
+// while keeping the deadline shorter than the mock's 1500 ms retry delay.
+const SHORT_DEADLINE: Duration = Duration::from_secs(1);
+
 // Concurrent batches use request-count barriers; the close test explicitly
 // releases its server through a file gate. A serialized provider cannot get
 // past the four-request barrier.
@@ -396,7 +400,7 @@ async fn four_threads_route_interleaved_notifications_before_reordered_rpc_respo
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn approval_failure_timeout_and_cancellation_leave_peer_threads_and_process_usable() {
     let fake = FakeCodex::new("isolation");
-    let provider = fake.provider(Duration::from_millis(1000));
+    let provider = fake.provider(SHORT_DEADLINE);
     let rejected = spawn_decision(&provider, "approval", 0);
     let cancelled = spawn_decision(&provider, "cancelled", 1);
     let stalled = spawn_decision(&provider, "stalled", 2);
@@ -491,7 +495,7 @@ async fn repeated_safe_overload_stops_after_one_retry() {
 #[tokio::test]
 async fn retry_delay_cannot_extend_the_classification_deadline() {
     let fake = FakeCodex::new("retry_deadline");
-    let provider = fake.provider(Duration::from_millis(300));
+    let provider = fake.provider(SHORT_DEADLINE);
     assert_eq!(
         provider
             .decide(&request("overloaded", 0))
@@ -571,7 +575,7 @@ async fn overflowing_one_thread_event_buffer_preserves_healthy_peer_notification
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lost_turn_start_response_times_out_without_replay_and_cleans_up_observed_turn() {
     let fake = FakeCodex::new("lost_turn_response");
-    let provider = fake.provider(Duration::from_millis(350));
+    let provider = fake.provider(SHORT_DEADLINE);
     let lost = spawn_decision(&provider, "lost-response", 0);
     let healthy = spawn_decision(&provider, "healthy", 1);
     assert_answer(&healthy.await.unwrap().unwrap(), "healthy", 1);

@@ -342,7 +342,10 @@ fn issue_number(repo: &str) -> u64 {
 }
 
 fn read_request(stream: &mut std::net::TcpStream) -> String {
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
     let mut request = Vec::new();
     let mut buffer = [0u8; 1024];
     loop {

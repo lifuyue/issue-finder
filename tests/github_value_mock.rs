@@ -101,6 +101,10 @@ fn start_mock_value_github() -> (String, thread::JoinHandle<()>) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     last_request_at = Instant::now();
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(StdDuration::from_secs(2)))
+                        .unwrap();
                     let mut buffer = [0u8; 4096];
                     let bytes_read = stream.read(&mut buffer).unwrap_or(0);
                     let request = String::from_utf8_lossy(&buffer[..bytes_read]);
